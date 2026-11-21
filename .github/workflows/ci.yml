@@ -6,7 +6,14 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,3 +24,13 @@ jobs:
       - run: python scripts/check_licenses.py
       - run: diff schemas/role.schema.json src/chief_of_staff/role.schema.json
       - run: pytest -q
+      - name: The app starts and serves its pages
+        run: |
+          export COS_HOME="$RUNNER_TEMP/cos-home"
+          cos app --no-browser --port 8791 > app.log 2>&1 &
+          for i in $(seq 1 30); do grep -q "Open:" app.log && break; sleep 1; done
+          url=$(grep -o 'http://[^ ]*' app.log | head -1)
+          code=$(curl -s -o /dev/null -w '%{http_code}' -c jar "$url")
+          page=$(curl -s -b jar http://127.0.0.1:8791/setup)
+          echo "login: $code"; echo "$page" | grep -q "Your AI model"
+          cos where

@@ -1,13 +1,14 @@
 """Secret lookup. Secrets never live in code, config files or logs.
 
-Order: a mounted secret file (/run/secrets/<name>, used in hosted containers, backed by the
-cloud secrets manager), then the OS keychain (macOS `security`, Linux `secret-tool`).
+Order: a mounted secret file (hosted containers), then the operating system's own store:
+macOS Keychain and Windows Credential Manager through `keyring`, Linux through `secret-tool`.
 """
 from __future__ import annotations
 
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 SERVICE = "chief-of-staff"
@@ -21,28 +22,45 @@ def _secrets_dir() -> Path:
     return Path(os.environ.get("COS_SECRETS_DIR", "/run/secrets"))
 
 
+def _keyring():
+    if sys.platform.startswith("linux"):
+        return None
+    try:
+        import keyring
+        return keyring
+    except ImportError:
+        return None
+
+
 def get_secret(name: str) -> str:
     f = _secrets_dir() / name
     if f.is_file():
-        return f.read_text().strip()
-    if shutil.which("security"):
-        r = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-a", name, "-w"],
-                           capture_output=True, text=True)
-        if r.returncode == 0:
-            return r.stdout.strip()
-    if shutil.which("secret-tool"):
-        r = subprocess.run(["secret-tool", "lookup", "service", SERVICE, "account", name],
-                           capture_output=True, text=True)
+        return f.read_text(encoding="utf-8").strip()
+    kr = _keyring()
+    if kr is not None:
+        value = kr.get_password(SERVICE, name)
+        if value:
+            return value
+    elif shutil.which("secret-tool"):
+        r = subprocess.run(["secret-tool", "lookup", "service", SERVICE, "account", name], capture_output=True, text=True)
         if r.returncode == 0 and r.stdout.strip():
             return r.stdout.strip()
     raise SecretNotFound(f"secret '{name}' not found; store it with: cos secret set {name}")
 
 
+def has_secret(name: str) -> bool:
+    try:
+        return bool(get_secret(name))
+    except Exception:
+        return False
+
+
 def set_secret(name: str, value: str) -> None:
-    if shutil.which("security"):
-        subprocess.run(["security", "add-generic-password", "-U", "-s", SERVICE, "-a", name, "-w", value], check=True)
+    kr = _keyring()
+    if kr is not None:
+        kr.set_password(SERVICE, name, value)
     elif shutil.which("secret-tool"):
         subprocess.run(["secret-tool", "store", "--label", f"{SERVICE} {name}", "service", SERVICE, "account", name],
                        input=value, text=True, check=True)
     else:
-        raise SecretNotFound("no OS keychain found; in hosted mode mount the secret as a file instead")
+        raise SecretNotFound("no OS keychain available; in hosted mode mount the secret as a file instead")

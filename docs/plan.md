@@ -12,7 +12,7 @@ Setup and testing: `docs/setup.md`.
 | 2 Multi-provider and calendar | **Built against fake servers, never run against a live account** | First live run of each connector; calendar accept and hold actions |
 | 3 Hosted beta | **Files written, image never built** | Build and run the container; OAuth verification paperwork; design partners |
 
-"Tests pass" means 65 automated tests. No test touches a real Google, Microsoft, Slack, ClickUp
+"Tests pass" means 75 automated tests, run on Linux, macOS and Windows in CI. No test touches a real Google, Microsoft, Slack, ClickUp
 or Anthropic account, and the container image has not been built (no Docker daemon here).
 
 ## How it fits together
@@ -48,6 +48,9 @@ Hermes profile (1 per role) -> `cos mcp-serve --role X` -> that role's inbox and
 | `web.py` | Approval page |
 | `onboard.py` | Generates role profiles from a list of accounts |
 | `secrets.py` | Keychain or mounted secret files; never config |
+| `app.py`, `web.py` | The local app: Today, Approvals and Setup pages |
+| `llm.py`, `settings.py` | Bring-your-own model providers; non-secret settings |
+| `paths.py` | Per-user app folder on macOS, Windows and Linux |
 | `triage.py` | Category, priority, invite detection, quote stripping |
 | `apps.py` | Any other MCP app bound to a role, with read and write tool lists |
 | `meetings.py` | Meeting notes or transcripts into decisions and tasks |
@@ -132,8 +135,8 @@ role's calendar is synced, meeting notes into tasks, and a brief ordered by prio
 You asked for the full build before answering the open decisions, so I chose:
 
 1. **Engine:** Hermes.
-2. **Model provider:** Claude through the Anthropic API (`claude-opus-5-5`), behind a `Drafter`
-   interface so another model can replace it. Zero data retention is an account setting you arrange with Anthropic.
+2. **Model provider:** each user brings their own: Anthropic, OpenAI, Gemini, any OpenAI-compatible
+   service, or a local model. Board-confidential roles stay off outside providers unless the user opts in.
 3. **Hosting:** plain Docker, no cloud-specific code.
 4. **Messaging:** WhatsApp and iMessage left out.
 

@@ -15,6 +15,13 @@ Licenses read from each package's own metadata on 2026-11-21.
 | referencing | 0.37.0 | MIT | jsonschema dependency |
 | rpds-py | 2026.6.3 | MIT | jsonschema dependency |
 | jsonschema-specifications | 2025.9.1 | MIT | jsonschema dependency |
+| keyring | 25.7.0 | MIT | macOS Keychain and Windows Credential Manager (not installed on Linux) |
+| jaraco-classes | 3.4.0 | MIT | keyring dependency |
+| jaraco-functools | 4.6.0 | MIT | keyring dependency |
+| jaraco-context | 6.1.2 | MIT | keyring dependency |
+| more-itertools | 11.2.1 | MIT | keyring dependency |
+| pywin32-ctypes | not pinned | BSD-3-Clause | keyring dependency, Windows only (license as declared by the package; checked by CI on Windows) |
+| colorama | not pinned | BSD-3-Clause | pytest dependency, Windows only (dev only) |
 | pytest | 9.1.1 | MIT | Tests (dev only) |
 | iniconfig | 2.3.0 | MIT | pytest dependency (dev only) |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | pytest dependency; license checker (dev only) |

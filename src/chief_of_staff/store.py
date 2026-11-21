@@ -37,13 +37,13 @@ class RoleContext:
 
     def read_json(self, name: str, default):
         p = self.path(name)
-        return json.loads(p.read_text()) if p.exists() else default
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
 
     def write_json(self, name: str, value) -> None:
         p = self.path(name)
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(p.suffix + ".tmp")
-        tmp.write_text(json.dumps(value, indent=2, sort_keys=True))
+        tmp.write_text(encoding="utf-8", data=json.dumps(value, indent=2, sort_keys=True))
         tmp.replace(p)
 
 

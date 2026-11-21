@@ -1,4 +1,6 @@
 """Role A cannot read role B's data. Written before any feature that touches data."""
+import sys
+
 import pytest
 
 from chief_of_staff.approvals import Gate, GateError
@@ -36,5 +38,6 @@ def test_proposals_and_audit_are_per_role(pipe, registry):
     assert all(r["role_id"] == "board-member" for r in AuditLog(pipe.ctx("board-member")).records())
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows uses ACLs, not mode bits")
 def test_data_directories_are_private(pipe):
     assert (pipe.ctx("personal").root.stat().st_mode & 0o777) == 0o700

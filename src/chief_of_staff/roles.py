@@ -100,7 +100,7 @@ class RoleRegistry:
 
 
 def _schema() -> dict:
-    return json.loads(resources.files("chief_of_staff").joinpath("role.schema.json").read_text())
+    return json.loads(resources.files("chief_of_staff").joinpath("role.schema.json").read_text(encoding="utf-8"))
 
 
 def load_roles(roles_dir: str | Path, repo_root: str | Path | None = None) -> RoleRegistry:
@@ -114,7 +114,7 @@ def load_roles(roles_dir: str | Path, repo_root: str | Path | None = None) -> Ro
     roles: list[Role] = []
     for f in files:
         try:
-            raw = yaml.safe_load(f.read_text())
+            raw = yaml.safe_load(f.read_text(encoding="utf-8"))
         except yaml.YAMLError as e:
             errors.append(f"{f.name}: invalid YAML: {e}")
             continue
@@ -131,7 +131,7 @@ def load_roles(roles_dir: str | Path, repo_root: str | Path | None = None) -> Ro
             if not sig_path.is_file():
                 errors.append(f"{f.name}: signature file not found: {sig}")
             else:
-                signature = sig_path.read_text().strip()
+                signature = sig_path.read_text(encoding="utf-8").strip()
         roles.append(Role(raw["id"], raw["display_name"], raw, signature))
 
     # Cross-profile invariants: nothing that binds data to a role may be shared between roles.

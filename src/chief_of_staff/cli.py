@@ -17,28 +17,10 @@ from .audit import AuditLog
 from .chief import combined_brief, conflicts, export_share_out, propose_slots, role_brief
 from .hermes import write_profiles
 from .pipeline import Pipeline, TemplateDrafter
+from .paths import app_home, ensure_home
 from .roles import RoleConfigError, load_roles
 from .router import Item
-
-SETTINGS_DEFAULTS = {"delivery": "local", "drafter": "template", "model": "claude-opus-5-5", "sync_minutes": 15}
-SETTINGS_ALLOWED = {"delivery": ("local", "drafts", "send"), "drafter": ("template", "claude")}
-
-
-def load_settings(path: str | Path) -> dict:
-    """Non-secret settings. delivery: local (outbox file) | drafts (provider Drafts folder) | send."""
-    settings = dict(SETTINGS_DEFAULTS)
-    p = Path(path)
-    if p.is_file():
-        raw = yaml.safe_load(p.read_text()) or {}
-        unknown = set(raw) - set(SETTINGS_DEFAULTS)
-        if unknown:
-            raise RoleConfigError(f"{p}: unknown settings: {', '.join(sorted(unknown))}")
-        settings.update(raw)
-    for key, allowed in SETTINGS_ALLOWED.items():
-        if settings[key] not in allowed:
-            raise RoleConfigError(f"{p}: {key} must be one of {', '.join(allowed)}")
-    return settings
-
+from .settings import load_settings
 
 def _executor(settings: dict):
     if settings["delivery"] == "local":
@@ -48,10 +30,17 @@ def _executor(settings: dict):
 
 
 def _drafter(settings: dict):
-    if settings["drafter"] == "claude":
-        from .drafter_claude import ClaudeDrafter
-        return ClaudeDrafter(settings["model"])
-    return TemplateDrafter()
+    from .llm import make_drafter
+    return make_drafter(settings, TemplateDrafter())
+
+
+def _utf8_console() -> None:
+    """Windows consoles default to a legacy code page; briefs and names need UTF-8."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
 
 
 def _exports(pipe: Pipeline) -> list[dict]:
@@ -66,12 +55,49 @@ def _sync_all(pipe: Pipeline, day: str) -> None:
         print(f"{rid}: {stats['new']} new{errors}", flush=True)
 
 
+def _run_app(base: Path, args) -> int:
+    """The local app: pages on this computer only, a background check for new items, and the browser opened for you."""
+    import webbrowser
+
+    from .app import AppState
+    from .web import make_server
+    ensure_home(base)
+    state = AppState(args.roles, args.data_dir, args.settings)
+    server, token = make_server(state, host="127.0.0.1", port=args.port)
+    url = f"http://127.0.0.1:{server.server_address[1]}/login?token={token}"
+    print(f"Chief of Staff is running. Files: {base}\nOpen: {url}\nPress Ctrl+C to stop.", flush=True)
+
+    def loop():
+        while True:
+            time.sleep(max(1, int(state.settings.get("sync_minutes", 15))) * 60)
+            if state.pipe is not None and state.settings["delivery"] != "local":
+                try:
+                    state.sync_now()
+                except Exception as e:
+                    print(f"background check failed: {type(e).__name__}", flush=True)
+
+    threading.Thread(target=loop, daemon=True).start()
+    if not args.no_browser:
+        threading.Timer(0.5, webbrowser.open, [url]).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("Stopped.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="cos", description="Role-segmented chief of staff")
-    ap.add_argument("--roles", default="roles", help="directory of role profiles")
-    ap.add_argument("--data-dir", default="data", help="local state directory")
-    ap.add_argument("--settings", default="cos.yaml", help="non-secret settings file")
+    ap.add_argument("--home", help="folder holding roles/, data/ and cos.yaml (default: this folder if it has roles/, "
+                                   "otherwise your per-user app folder)")
+    ap.add_argument("--roles", help="directory of role profiles")
+    ap.add_argument("--data-dir", help="local state directory")
+    ap.add_argument("--settings", help="non-secret settings file")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("app", help="start the local app and open it in your browser")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-browser", action="store_true")
+    sub.add_parser("where", help="show where the app keeps its files")
 
     sub.add_parser("validate", help="validate all role profiles")
     p = sub.add_parser("onboard", help="generate role profiles from your accounts")
@@ -130,6 +156,16 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("mcp-serve", help="role-scoped tool server for the agent engine")
     p.add_argument("--role", required=True)
     args = ap.parse_args(argv)
+    _utf8_console()
+    base = Path(args.home).expanduser() if args.home else (Path.cwd() if Path("roles").is_dir() else app_home())
+    args.roles = args.roles or str(base / "roles")
+    args.data_dir = args.data_dir or str(base / "data")
+    args.settings = args.settings or str(base / "cos.yaml")
+    if args.cmd == "where":
+        print(f"home:     {base}\nroles:    {args.roles}\ndata:     {args.data_dir}\nsettings: {args.settings}")
+        return 0
+    if args.cmd == "app":
+        return _run_app(base, args)
 
     if args.cmd == "onboard":
         from .onboard import write_roles
@@ -167,14 +203,18 @@ def main(argv: list[str] | None = None) -> int:
         serve(Pipeline(registry, args.data_dir), args.role)
         return 0
 
-    pipe = Pipeline(registry, args.data_dir, _drafter(settings) if args.cmd in ("ingest", "sync", "serve") else None)
+    try:
+        pipe = Pipeline(registry, args.data_dir, _drafter(settings) if args.cmd in ("ingest", "sync") else None)
+    except Exception as e:   # e.g. no API key saved for the chosen provider
+        print(f"AI model is not ready: {e}", file=sys.stderr)
+        return 2
     user = getpass.getuser()
 
     if args.cmd == "validate":
         print(f"OK: {len(registry)} role profiles valid: {', '.join(registry.ids())}")
     elif args.cmd == "ingest":
         counts = {"routed": 0, "review": 0}
-        for raw in json.loads(Path(args.file).read_text()):
+        for raw in json.loads(Path(args.file).read_text(encoding="utf-8")):
             d = pipe.ingest(Item.from_dict(raw))
             counts["review" if d.needs_review else "routed"] += 1
         print(f"routed {counts['routed']}, sent to review {counts['review']}")
@@ -225,13 +265,15 @@ def main(argv: list[str] | None = None) -> int:
                 token = get_secret("web-token")
             except SecretNotFound:
                 pass
-        server, token = make_server(pipe, user, _executor(settings), args.host, args.port, token)
+        from .app import AppState
+        state = AppState(args.roles, args.data_dir, args.settings)
+        server, token = make_server(state, host=args.host, port=args.port, token=token)
         print(f"Open: http://{args.host}:{args.port}/login?token={token}", flush=True)
         if args.cmd == "serve":
             def loop():
                 while True:
                     try:
-                        _sync_all(pipe, date.today().isoformat())
+                        state.sync_now()
                     except Exception as e:
                         print(f"sync failed: {type(e).__name__}", flush=True)
                     time.sleep(int(settings["sync_minutes"]) * 60)
@@ -245,15 +287,15 @@ def main(argv: list[str] | None = None) -> int:
         out.mkdir(parents=True, exist_ok=True)
         for rid in ([args.role] if args.role else registry.ids()):
             path = out / f"{rid}-{args.date}.md"
-            path.write_text(role_brief(pipe.ctx(rid), args.date, pipe.waiting_on(rid)))
+            path.write_text(encoding="utf-8", data=role_brief(pipe.ctx(rid), args.date, pipe.waiting_on(rid)))
             print(path)
         if not args.role:
             path = out / f"combined-{args.date}.md"
-            path.write_text(combined_brief(_exports(pipe), {r.id: r.display_name for r in registry}, args.date))
+            path.write_text(encoding="utf-8", data=combined_brief(_exports(pipe), {r.id: r.display_name for r in registry}, args.date))
             print(path)
     elif args.cmd == "meeting":
         from .meetings import add_meeting
-        m = add_meeting(pipe.ctx(args.role), args.title, args.date, Path(args.file).read_text())
+        m = add_meeting(pipe.ctx(args.role), args.title, args.date, Path(args.file).read_text(encoding="utf-8"))
         note = " (flagged: no tasks created)" if m["flags"] else ""
         print(f"{len(m['actions'])} action items, {len(m['decisions'])} decisions{note}")
     elif args.cmd == "apps":
@@ -275,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{'listed  ' if t in allowed else 'blocked '} {t}")
         else:
             catalog = Path(args.roles).resolve().parent / "apps" / "catalog.yaml"
-            for entry in yaml.safe_load(catalog.read_text())["apps"]:
+            for entry in yaml.safe_load(catalog.read_text(encoding="utf-8"))["apps"]:
                 print(f"{entry['name']:12} {entry['license']:12} {entry['summary']}")
     elif args.cmd == "schedule":
         exports = _exports(pipe)

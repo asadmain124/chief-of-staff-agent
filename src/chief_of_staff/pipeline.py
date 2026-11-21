@@ -129,9 +129,9 @@ class Pipeline:
         # it belongs to another role is NOT moved there; it waits in the owner's review queue.
         if decision.owner is None:
             q = quarantine_dir(self.data_dir) / "review.json"
-            items = json.loads(q.read_text()) if q.exists() else []
+            items = json.loads(q.read_text(encoding="utf-8")) if q.exists() else []
             items.append(record)
-            q.write_text(json.dumps(items, indent=2))
+            q.write_text(encoding="utf-8", data=json.dumps(items, indent=2))
             return decision
 
         ctx = self.ctx(decision.owner)

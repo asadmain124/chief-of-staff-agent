@@ -34,7 +34,7 @@ class AuditLog:
     def records(self) -> list[dict]:
         if not self._path.exists():
             return []
-        return [json.loads(line) for line in self._path.read_text().splitlines() if line.strip()]
+        return [json.loads(line) for line in self._path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
     def append(self, *, actor: str, event: str, action: str = "", proposal_id: str = "",
                source_item: str = "", approver: str = "", detail: str = "") -> dict:
@@ -46,7 +46,7 @@ class AuditLog:
             "prev_hash": recs[-1]["hash"] if recs else GENESIS,
         }
         rec["hash"] = _record_hash(rec)
-        with open(self._path, "a") as f:  # append-only: never rewritten
+        with open(self._path, "a", encoding="utf-8") as f:  # append-only: never rewritten
             f.write(json.dumps(rec, sort_keys=True) + "\n")
         return rec
 

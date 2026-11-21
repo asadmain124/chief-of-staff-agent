@@ -4,12 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "chief-of-staff"
-version = "0.2.0"
+version = "0.3.0"
 description = "Role-segmented governance layer for an AI chief of staff"
 license = "MIT"
 # 3.13+ keeps the runtime tree MIT-only (older Pythons pull typing-extensions, PSF-2.0).
 requires-python = ">=3.13"
-dependencies = ["PyYAML==6.0.3", "jsonschema==4.26.0"]
+dependencies = [
+    "PyYAML==6.0.3",
+    "jsonschema==4.26.0",
+    # macOS Keychain and Windows Credential Manager. Linux uses secret-tool or mounted secret files.
+    "keyring>=25,<26; sys_platform != 'linux'",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=9,<10"]

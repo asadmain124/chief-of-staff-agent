@@ -1,35 +1,52 @@
-"""Approval page. Standard library only. Every request needs the access token."""
+"""The local app's pages: Today, Approvals and Setup. Standard library only.
+
+Listens on this computer only. Every request needs the access token (a cookie set by the login
+link the app opens), and every form carries a CSRF token.
+"""
 from __future__ import annotations
 
 import hmac
 import html
 import json
+import re
 import secrets
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
-from .approvals import Executor, Gate, GateError
+from .app import AppState
+from .approvals import Gate, GateError
 from .audit import AuditLog
-from .pipeline import Pipeline
+from .chief import combined_brief, export_share_out, role_brief
+from .llm import PROVIDERS, DraftError, key_name, test_drafter
+from .onboard import write_roles
+from .pipeline import TemplateDrafter
+from .secrets import SecretNotFound, has_secret, set_secret
 
 CSS = """
 :root{--bg:#f6f5f1;--card:#fff;--ink:#1c1b19;--muted:#6b6862;--line:#dcd9d1;--ok:#1f6f4a;--no:#9b2c2c;--warn:#8a5a00;--warnbg:#fdf3d7}
 @media (prefers-color-scheme:dark){:root{--bg:#161614;--card:#1f1f1c;--ink:#ecebe6;--muted:#9c998f;--line:#34332e;--ok:#5fbf8f;--no:#e07a7a;--warn:#e3b341;--warnbg:#3a2f10}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
-main{max-width:860px;margin:0 auto;padding:24px 16px 64px}h1{font-size:1.5rem;margin:0 0 4px}
-h2{font-size:1.1rem;margin:32px 0 8px;padding-bottom:6px;border-bottom:2px solid var(--line)}
+main{max-width:860px;margin:0 auto;padding:16px 16px 64px}h1{font-size:1.5rem;margin:16px 0 4px}
+h2{font-size:1.1rem;margin:32px 0 8px;padding-bottom:6px;border-bottom:2px solid var(--line)}h3{font-size:1rem;margin:16px 0 4px}
+nav{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px}
+nav a{padding:6px 12px;border-radius:6px;text-decoration:none;font-weight:600;color:var(--muted)}nav a.on{background:var(--card);color:var(--ink);border:1px solid var(--line)}
 .sub,.meta{color:var(--muted);font-size:.875rem}.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin:12px 0}
 .flag{background:var(--warnbg);color:var(--warn);border-radius:4px;padding:2px 8px;font-size:.8rem;font-weight:600;margin-right:6px}
-textarea{width:100%;min-height:150px;font:14px/1.5 ui-monospace,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:10px}
-.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}button{font:inherit;font-weight:600;padding:8px 16px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.good{color:var(--ok);font-weight:600}.bad{color:var(--no);font-weight:600}
+textarea,input,select{width:100%;font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+textarea{min-height:150px;font:14px/1.5 ui-monospace,monospace}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end}.row>div{flex:1 1 160px}
+button{font:inherit;font-weight:600;padding:8px 16px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
 button.ok{background:var(--ok);color:#fff;border-color:var(--ok)}button.no{color:var(--no)}
 .msg{padding:10px 14px;border-radius:6px;background:var(--warnbg);color:var(--warn);margin:12px 0}a{color:inherit}
-label{font-size:.875rem;color:var(--muted)}
+label{font-size:.875rem;color:var(--muted);display:block;margin-top:8px}ul{padding-left:20px;margin:4px 0}
+label.check{display:flex;gap:8px;align-items:center;color:var(--ink)}label.check input{width:auto}
 """
-
 
 EDIT_LABELS = {"body": "Draft (edit before approving if needed)", "text": "Message (edit before approving if needed)",
                "response": "Response: accepted, tentative or declined"}
+CONNECTOR_SECRETS = [("google-oauth-client-id", "Google OAuth client ID"), ("google-oauth-client-secret", "Google OAuth client secret")]
 
 
 def edit_key(payload: dict) -> str:
@@ -37,13 +54,65 @@ def edit_key(payload: dict) -> str:
     return next((k for k in ("body", "text", "response") if k in payload), "")
 
 
-def render(pipe: Pipeline, csrf: str, message: str = "") -> str:
-    e = html.escape
-    out = [f"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-           f"<title>Approvals</title><style>{CSS}</style><main><h1>Approvals</h1>"
-           "<p class=sub>Nothing leaves any account until you approve it here. Each role is listed separately.</p>"]
-    if message:
-        out.append(f"<div class=msg role=status>{e(message)}</div>")
+def md_to_html(md: str) -> str:
+    """Tiny Markdown subset used by the briefs: headings, bullets, bold and code. Everything is escaped first."""
+    out, in_list = [], False
+    for raw in md.splitlines():
+        line = html.escape(raw)
+        line = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", line)
+        line = re.sub(r"`(.+?)`", r"<code>\1</code>", line)
+        if line.startswith("- "):
+            if not in_list:
+                out.append("<ul>")
+                in_list = True
+            out.append(f"<li>{line[2:]}</li>")
+            continue
+        if in_list:
+            out.append("</ul>")
+            in_list = False
+        m = re.match(r"(#{1,3}) (.*)", line)
+        if m:
+            level = min(len(m.group(1)) + 1, 4)
+            out.append(f"<h{level}>{m.group(2)}</h{level}>")
+        elif line.strip():
+            out.append(f"<p class=meta>{line}</p>")
+    if in_list:
+        out.append("</ul>")
+    return "".join(out)
+
+
+def page(title: str, active: str, body: str, pending: int = 0, message: str = "") -> str:
+    tabs = [("/", "Today"), ("/approvals", f"Approvals ({pending})" if pending else "Approvals"), ("/setup", "Setup")]
+    nav = "".join(f"<a href='{href}'{' class=on' if href == active else ''}>{html.escape(label)}</a>" for href, label in tabs)
+    msg = f"<div class=msg role=status>{html.escape(message)}</div>" if message else ""
+    return (f"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+            f"<title>{html.escape(title)} · Chief of Staff</title><style>{CSS}</style><main><nav>{nav}</nav>{msg}{body}</main></html>")
+
+
+def pending_count(state: AppState) -> int:
+    if state.pipe is None:
+        return 0
+    return sum(len(Gate(state.pipe.ctx(r.id), state.pipe.registry).list("pending")) for r in state.pipe.registry)
+
+
+def render_today(state: AppState, csrf: str) -> str:
+    pipe, day = state.pipe, date.today().isoformat()
+    exports = [export_share_out(pipe.ctx(r.id)) for r in pipe.registry]
+    out = [f"<h1>Today</h1><form method=post action=/sync class=row><input type=hidden name=csrf value='{csrf}'>"
+           "<button>Check for new mail and messages</button></form>"]
+    if state.last_sync:
+        parts = [f"{html.escape(rid)}: {s['new']} new" + (f", problem with {html.escape('; '.join(s['errors']))}" if s["errors"] else "")
+                 for rid, s in state.last_sync.items()]
+        out.append(f"<p class=meta>Last check: {' · '.join(parts)}</p>")
+    out.append("<div class=card>" + md_to_html(combined_brief(exports, {r.id: r.display_name for r in pipe.registry}, day)) + "</div>")
+    for role in pipe.registry:
+        out.append("<div class=card>" + md_to_html(role_brief(pipe.ctx(role.id), day, pipe.waiting_on(role.id))) + "</div>")
+    return "".join(out)
+
+
+def render_approvals(state: AppState, csrf: str) -> str:
+    e, pipe = html.escape, state.pipe
+    out = ["<h1>Approvals</h1><p class=sub>Nothing leaves any account until you approve it here. Each role is listed separately.</p>"]
     for role in pipe.registry:
         ctx = pipe.ctx(role.id)
         pending = Gate(ctx, pipe.registry).list("pending")
@@ -64,7 +133,6 @@ def render(pipe: Pipeline, csrf: str, message: str = "") -> str:
             leaks = "".join(f"<div class=meta>Contains “{e(l['marker'])}”, which belongs to another role.</div>" for l in p["leaks"])
             to = ", ".join(pl.get("to", [])) or pl.get("channel", "")
             key = edit_key(pl)
-            text = pl.get(key, "")
             extra = ""
             if p["action"] == "calendar.accept":
                 clash = " · <strong>clashes with another commitment</strong>" if pl.get("conflict") else ""
@@ -74,22 +142,97 @@ def render(pipe: Pipeline, csrf: str, message: str = "") -> str:
                                 for c in pl.get("changes", [])[:12])
             elif p["action"] == "app.write":
                 extra = f"<div class=meta>{e(json.dumps(pl.get('arguments', {}))[:400])}</div>"
+            editor = (f"<label for='b{e(p['id'])}'>{e(EDIT_LABELS[key])}</label>"
+                      f"<textarea id='b{e(p['id'])}' name=body>{e(str(pl.get(key, '')))}</textarea>") if key else ""
             out.append(f"<div class=card>{flags}<strong>{e(pl.get('subject', pl.get('title', p['action'])))}</strong>"
-                       f"<div class=meta>{e(p['action'])} · from {e(pl.get('from', pl.get('account', '')))} · to {e(to)} · id {e(p['id'])}</div>{extra}{leaks}"
-                       f"<form method=post action=/decide><input type=hidden name=csrf value='{csrf}'>"
+                       f"<div class=meta>{e(p['action'])} · from {e(pl.get('from', pl.get('account', '')))} · to {e(to)} · id {e(p['id'])}</div>"
+                       f"{extra}{leaks}<form method=post action=/decide><input type=hidden name=csrf value='{csrf}'>"
                        f"<input type=hidden name=role value='{e(role.id)}'><input type=hidden name=id value='{e(p['id'])}'>"
-                       + (f"<label for='b{e(p['id'])}'>{e(EDIT_LABELS[key])}</label>"
-                          f"<textarea id='b{e(p['id'])}' name=body>{e(str(text))}</textarea>" if key else "")
-                       + "<div class=row>"
-                       "<button class=ok name=decision value=approve>Approve</button>"
+                       f"{editor}<div class=row><button class=ok name=decision value=approve>Approve</button>"
                        "<button class=no name=decision value=reject>Reject</button></div></form></div>")
         if not pending and not review:
             out.append("<p class=meta>Nothing waiting.</p>")
-    return "".join(out) + "</main></html>"
+    return "".join(out)
 
 
-def make_server(pipe: Pipeline, approver: str, executor: Executor | None = None, host: str = "127.0.0.1",
-                port: int = 8765, token: str | None = None) -> tuple[ThreadingHTTPServer, str]:
+def render_setup(state: AppState, csrf: str) -> str:
+    e, s = html.escape, state.settings
+    hidden = f"<input type=hidden name=csrf value='{csrf}'>"
+    out = ["<h1>Setup</h1><p class=sub>Everything here stays on this computer. Keys go into your system keychain, never into a file.</p>"]
+    if state.problem:
+        out.append(f"<div class=msg>{e(state.problem)}</div>")
+
+    out.append("<h2>1. Your roles and accounts</h2>")
+    if state.pipe is not None:
+        for r in state.pipe.registry:
+            accounts = ", ".join(r.email_addresses) or "no email account"
+            out.append(f"<div class=card><strong>{e(r.display_name)}</strong><div class=meta>{e(r.id)} · {e(accounts)} · {e(r.confidentiality)}</div></div>")
+    else:
+        out.append("<p class=meta>No roles yet. Add your first account below.</p>")
+    out.append(f"<form method=post action=/setup/account class=card>{hidden}<strong>Add an account</strong><div class=row>"
+               "<div><label for=addr>Email address</label><input id=addr name=address type=email required></div>"
+               "<div><label for=prov>Provider</label><select id=prov name=provider><option value=google>Google</option>"
+               "<option value=microsoft>Microsoft 365</option></select></div>"
+               "<div><label for=kind>This account is for</label><select id=kind name=kind><option value=work>Work</option>"
+               "<option value=board>A board seat (confidential)</option><option value=personal>Personal</option></select></div>"
+               "<div><label for=nm>Your name (for the signature)</label><input id=nm name=name></div></div>"
+               "<div class=row><button class=ok>Add account</button></div>"
+               f"<p class=meta>Creates a role profile in {e(str(state.roles_dir))}. Edit that file to add key contacts, keywords, Slack channels or other apps.</p></form>")
+
+    out.append("<h2>2. Your AI model</h2>")
+    options = "".join(f"<option value='{k}'{' selected' if s['llm_provider'] == k else ''}>{e(v['label'])}</option>"
+                      for k, v in PROVIDERS.items())
+    spec = PROVIDERS[s["llm_provider"]]
+    saved = has_secret(key_name(s["llm_provider"])) if spec["key"] else False
+    key_state = ("<span class=good>A key is saved for this provider.</span>" if saved else
+                 "<span class=bad>No key saved yet.</span>") if spec["key"] else "This provider needs no key."
+    out.append(f"<form method=post action=/setup/model class=card>{hidden}"
+               f"<label for=lp>Provider</label><select id=lp name=llm_provider>{options}</select>"
+               f"<label for=lm>Model name (as your provider writes it)</label><input id=lm name=llm_model value='{e(s['llm_model'])}' placeholder='{e(spec['model'] or 'for example the model ID from your provider dashboard')}'>"
+               f"<label for=lb>Service address (leave empty for the provider default)</label><input id=lb name=llm_base_url value='{e(s['llm_base_url'])}' placeholder='{e(spec['base_url'])}'>"
+               f"<label for=lk>API key (leave empty to keep the saved one)</label><input id=lk name=api_key type=password autocomplete=off>"
+               f"<p class=meta>{key_state}</p>"
+               f"<label class=check><input type=checkbox name=llm_board_confidential value=1{' checked' if s['llm_board_confidential'] else ''}>"
+               "Also send board-confidential roles to this provider (off: those roles get template replies)</label>"
+               "<div class=row><button class=ok name=do value=save>Save</button><button name=do value=test>Save and test</button></div>"
+               "<p class=meta>Your messages are sent to the provider you choose, under your own account with them. "
+               "A local model keeps everything on this computer.</p></form>")
+
+    out.append("<h2>3. What happens when you approve</h2>")
+    labels = {"local": "Keep it in a local outbox only (safe for trying things out)",
+              "drafts": "Put it in that account's Drafts folder, and I send it myself",
+              "send": "Send it"}
+    opts = "".join(f"<option value='{k}'{' selected' if s['delivery'] == k else ''}>{e(v)}</option>" for k, v in labels.items())
+    out.append(f"<form method=post action=/setup/delivery class=card>{hidden}<label for=dl>Approved replies</label>"
+               f"<select id=dl name=delivery>{opts}</select><div class=row><button class=ok>Save</button></div></form>")
+
+    out.append("<h2>4. Connections</h2><div class=card>")
+    for req in state.requirements():
+        mark = "<span class=good>found</span>" if req["found"] else "<span class=bad>not installed</span>"
+        out.append(f"<div><strong>{e(req['tool'])}</strong> {mark} <span class=meta>· needed for {e(req['needed_for'])}</span></div>")
+    out.append("</div>")
+    names = list(CONNECTOR_SECRETS)
+    if state.pipe is not None:
+        for r in state.pipe.registry:
+            if any(c["provider"] == "slack" for c in r.raw["accounts"].get("chat", [])):
+                names.append((f"slack-token-{r.id}", f"Slack token for {r.display_name}"))
+            if r.raw.get("tasks", {}).get("provider") == "clickup":
+                names.append((f"clickup-token-{r.id}", f"ClickUp token for {r.display_name}"))
+            for app in r.raw.get("apps", []):
+                names += [(secret, f"{app['name']} ({r.display_name})") for secret in app.get("secrets", {}).values()]
+    for name, label in dict(names).items():
+        mark = "<span class=good>saved</span>" if has_secret(name) else "<span class=bad>missing</span>"
+        out.append(f"<form method=post action=/setup/secret class=card>{hidden}<input type=hidden name=name value='{e(name)}'>"
+                   f"<label for='s-{e(name)}'>{e(label)} · {mark}</label><div class=row><div>"
+                   f"<input id='s-{e(name)}' name=value type=password autocomplete=off required></div>"
+                   "<div style='flex:0'><button>Save</button></div></div></form>")
+    return "".join(out)
+
+
+def make_server(state, approver: str | None = None, executor=None, host: str = "127.0.0.1", port: int = 8765,
+                token: str | None = None) -> tuple[ThreadingHTTPServer, str]:
+    if not isinstance(state, AppState):           # a bare Pipeline: wrap it
+        state = AppState.for_pipeline(state, approver or "user", executor)
     token = token or secrets.token_urlsafe(24)
     csrf = secrets.token_urlsafe(24)
 
@@ -114,6 +257,9 @@ def make_server(pipe: Pipeline, approver: str, executor: Executor | None = None,
             self.end_headers()
             self.wfile.write(data)
 
+        def _back(self, where: str, msg: str = ""):
+            self._send(303, "", headers={"Location": where + ("?m=" + quote(msg) if msg else "")})
+
         def do_GET(self):
             url = urlparse(self.path)
             q = parse_qs(url.query)
@@ -121,14 +267,21 @@ def make_server(pipe: Pipeline, approver: str, executor: Executor | None = None,
                 return self._send(303, "", headers={"Location": "/",
                                                     "Set-Cookie": f"cos={token}; HttpOnly; SameSite=Strict; Path=/"})
             if not self._authed():
-                return self._send(403, "Forbidden. Open the login link printed when the server started.", "text/plain")
+                return self._send(403, "Forbidden. Open the link the app printed when it started.", "text/plain")
+            m = q.get("m", [""])[0]
+            if url.path == "/setup" and state.roles_dir is not None:
+                return self._send(200, page("Setup", "/setup", render_setup(state, csrf), pending_count(state), m))
+            if state.pipe is None:
+                return self._back("/setup")
             if url.path == "/":
-                return self._send(200, render(pipe, csrf, q.get("m", [""])[0]))
+                return self._send(200, page("Today", "/", render_today(state, csrf), pending_count(state), m))
+            if url.path == "/approvals":
+                return self._send(200, page("Approvals", "/approvals", render_approvals(state, csrf), pending_count(state), m))
             if url.path == "/audit":
                 role, fmt = q.get("role", [""])[0], q.get("format", ["csv"])[0]
-                if role not in pipe.registry.ids() or fmt not in ("csv", "json"):
+                if role not in state.pipe.registry.ids() or fmt not in ("csv", "json"):
                     return self._send(404, "not found", "text/plain")
-                return self._send(200, AuditLog(pipe.ctx(role)).export(fmt),
+                return self._send(200, AuditLog(state.pipe.ctx(role)).export(fmt),
                                   "text/csv" if fmt == "csv" else "application/json",
                                   {"Content-Disposition": f'attachment; filename="audit-{role}.{fmt}"'})
             self._send(404, "not found", "text/plain")
@@ -138,19 +291,28 @@ def make_server(pipe: Pipeline, approver: str, executor: Executor | None = None,
                                                  keep_blank_values=True).items()}
             if not self._authed() or not hmac.compare_digest(form.get("csrf", ""), csrf):
                 return self._send(403, "Forbidden", "text/plain")
-            role = form.get("role", "")
+            if self.path.startswith("/setup/"):
+                return self._setup(form) if state.roles_dir is not None else self._send(404, "not found", "text/plain")
+            if state.pipe is None:
+                return self._back("/setup")
+            if self.path == "/sync":
+                try:
+                    stats = state.sync_now()
+                    return self._back("/", f"Checked {len(stats)} roles, {sum(s['new'] for s in stats.values())} new items.")
+                except Exception as e:
+                    return self._back("/", f"Could not check for new items ({type(e).__name__}).")
+            pipe, role = state.pipe, form.get("role", "")
             if role not in pipe.registry.ids():
                 return self._send(404, "unknown role", "text/plain")
             msg = ""
             try:
                 if self.path == "/review":
-                    pipe.assign_review(role, form.get("item", ""), approver)
+                    pipe.assign_review(role, form.get("item", ""), state.approver)
                     msg = "Filed."
                 elif self.path == "/decide":
                     gate = Gate(pipe.ctx(role), pipe.registry)
                     p = gate.get(form.get("id", ""))
-                    decision = form.get("decision", "")
-                    edited = None
+                    decision, edited = form.get("decision", ""), None
                     key = edit_key(p["payload"])
                     if decision == "approve" and key:
                         new = form.get("body", "").replace("\r\n", "\n").strip()
@@ -158,17 +320,59 @@ def make_server(pipe: Pipeline, approver: str, executor: Executor | None = None,
                             raise GateError("response must be accepted, tentative or declined")
                         if new != str(p["payload"].get(key, "")).strip():
                             decision, edited = "edit", {**p["payload"], key: new}
-                    p = gate.decide(p["id"], decision, approver, edited_payload=edited)
+                    p = gate.decide(p["id"], decision, state.approver, edited_payload=edited)
                     msg = f"{p['status'].capitalize()}."
-                    if p["status"] == "approved" and executor is not None:
-                        msg = f"Approved and delivered: {gate.execute(p['id'], executor)}"
+                    if p["status"] == "approved":
+                        msg = f"Approved and delivered: {gate.execute(p['id'], state.executor())}"
                 else:
                     return self._send(404, "not found", "text/plain")
             except (GateError, KeyError) as e:
                 msg = str(e).strip("'")
             except Exception as e:
                 msg = f"Approved, but delivery failed ({type(e).__name__}). It stays in the audit log as failed."
-            from urllib.parse import quote
-            self._send(303, "", headers={"Location": "/?m=" + quote(msg)})
+            self._back("/approvals", msg)
+
+        def _setup(self, form: dict):
+            try:
+                with state.lock:
+                    if self.path == "/setup/account":
+                        kinds = {"work": "internal", "board": "board_confidential", "personal": "personal"}
+                        if form.get("provider") not in ("google", "microsoft") or form.get("kind") not in kinds:
+                            raise ValueError("choose a provider and what the account is for")
+                        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", form.get("address", "")):
+                            raise ValueError("that does not look like an email address")
+                        write_roles([(form["address"], form["provider"], kinds[form["kind"]])], state.repo_root, form.get("name", ""))
+                        state.reload()
+                        msg = state.problem or "Account added."
+                    elif self.path == "/setup/model":
+                        provider = form.get("llm_provider", "none")
+                        if provider not in PROVIDERS:
+                            raise ValueError("unknown provider")
+                        if form.get("api_key"):
+                            set_secret(key_name(provider), form["api_key"])
+                        state.update_settings({"llm_provider": provider, "llm_model": form.get("llm_model", "").strip(),
+                                               "llm_base_url": form.get("llm_base_url", "").strip(),
+                                               "llm_board_confidential": form.get("llm_board_confidential") == "1"})
+                        msg = state.problem or "Saved."
+                        if form.get("do") == "test" and state.pipe is not None and provider != "none":
+                            reply = test_drafter(state.settings, next(iter(state.pipe.registry)), TemplateDrafter())
+                            msg = "The model answered: " + reply[:160]
+                    elif self.path == "/setup/delivery":
+                        state.update_settings({"delivery": form.get("delivery", "")})
+                        msg = "Saved."
+                    elif self.path == "/setup/secret":
+                        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,80}", form.get("name", "")) or not form.get("value"):
+                            raise ValueError("nothing to save")
+                        set_secret(form["name"], form["value"])
+                        msg = "Saved to your keychain."
+                    else:
+                        return self._send(404, "not found", "text/plain")
+            except DraftError as e:
+                msg = f"The model test failed: {e}."
+            except (ValueError, FileExistsError, SecretNotFound) as e:
+                msg = str(e)
+            except Exception as e:  # e.g. RoleConfigError from an invalid setting
+                msg = str(e) or type(e).__name__
+            self._back("/setup", msg)
 
     return ThreadingHTTPServer((host, port), Handler), token

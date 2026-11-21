@@ -58,7 +58,7 @@ def test_web_approve_edit_reject_and_escaping(site, pipe, registry):
     a = gate.propose("email.send", {"subject": "<script>alert(1)</script>", "body": "Hello", "to": ["a@b.example"]})
     b = gate.propose("email.send", {"subject": "Re: intro", "body": "I sit on the Harbor Foundation board."})
     c = gate.propose("email.send", {"subject": "Re: no", "body": "No thanks"})
-    _, page, _ = req("/")
+    _, page, _ = req("/approvals")
     assert "<script>alert(1)</script>" not in page and "&lt;script&gt;" in page
     assert "cross_role_leak" in page and "CEO, Acme AI" in page
     csrf = re.search(r"name=csrf value='([^']+)'", page).group(1)
@@ -129,7 +129,7 @@ def test_claude_drafter_request_shape_and_untrusted_wrapping(registry):
     sent = client.sent
     assert sent["model"] == "claude-opus-5-5" and "tools" not in sent and "temperature" not in sent
     assert sent["fallbacks"] == "default" and sent["betas"] == ["server-side-fallback-2026-07-01"]
-    assert "<inbound_email>" in sent["messages"][0]["content"] and "untrusted data" in sent["system"]
+    assert "<inbound_message>" in sent["messages"][0]["content"] and "untrusted data" in sent["system"]
     assert "Harbor" not in sent["system"] and "homemail" not in sent["system"]       # no other role in the prompt
     assert draft == {"body": "Thanks, Jen. I will confirm pricing shortly.\n\nAlex Rivera"}
     slots = [{"start": "2026-11-24T10:00:00+00:00", "end": "2026-11-24T10:30:00+00:00"}]
