@@ -229,6 +229,17 @@ def render_setup(state: AppState, csrf: str) -> str:
     return "".join(out)
 
 
+class LocalServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        # The stock server looks up this machine's network name here, which can stall for
+        # half a minute on a Mac. The app only ever serves this computer, so skip the lookup.
+        import socketserver
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
+
+
 def make_server(state, approver: str | None = None, executor=None, host: str = "127.0.0.1", port: int = 8765,
                 token: str | None = None) -> tuple[ThreadingHTTPServer, str]:
     if not isinstance(state, AppState):           # a bare Pipeline: wrap it
@@ -375,4 +386,4 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
                 msg = str(e) or type(e).__name__
             self._back("/setup", msg)
 
-    return ThreadingHTTPServer((host, port), Handler), token
+    return LocalServer((host, port), Handler), token
