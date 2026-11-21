@@ -25,6 +25,14 @@ class Item:
     body: str = ""
     recipients: list[str] = field(default_factory=list)
     received_at: str = ""
+    cc: list[str] = field(default_factory=list)
+    thread_id: str = ""        # provider thread (Gmail thread, Slack thread_ts, Teams chat)
+    message_id: str = ""       # RFC 822 Message-ID, used to reply inside the thread
+    headers: dict = field(default_factory=dict)   # list_unsubscribe, list_id, precedence
+    attachments: list[str] = field(default_factory=list)   # file names only
+    event: dict = field(default_factory=dict)     # for invites: event_id, title, start, end
+    direct: bool = True        # addressed to the user (To line, DM) rather than cc or a channel
+    mentions_me: bool = False
 
     @classmethod
     def from_dict(cls, d: dict) -> "Item":

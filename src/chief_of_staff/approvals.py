@@ -1,7 +1,9 @@
 """Approval gate: every outbound action becomes a proposal, and nothing executes without an approval record."""
 from __future__ import annotations
 
+import json
 import uuid
+from datetime import datetime, timezone
 from typing import Protocol
 
 from .audit import AuditLog, content_hash
@@ -54,6 +56,8 @@ class Gate:
 
     def _leaks(self, payload: dict) -> list[dict]:
         text = "\n".join(str(payload.get(f, "")) for f in OUTBOUND_TEXT_FIELDS)
+        if "arguments" in payload:  # app.write: everything handed to the other app is outgoing text
+            text += "\n" + json.dumps(payload["arguments"])
         return leak_findings(self.registry, self.ctx.role, text)
 
     # -- lifecycle ---------------------------------------------------------------
@@ -136,5 +140,11 @@ class Gate:
             raise
         p["status"] = "executed"
         self._save(proposals)
+        if p["action"] == "email.send":  # open loop: shown in the brief until the recipient answers
+            follow = self.ctx.read_json("followups.json", [])
+            follow.append({"to": [a.lower() for a in p["payload"].get("to", [])], "subject": p["payload"].get("subject", ""),
+                           "thread_id": p["payload"].get("thread_id", ""), "open": True,
+                           "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+            self.ctx.write_json("followups.json", follow)
         self.audit.append(actor="executor", event="executed", detail=result, **common)
         return result

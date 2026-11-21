@@ -28,6 +28,15 @@ label{font-size:.875rem;color:var(--muted)}
 """
 
 
+EDIT_LABELS = {"body": "Draft (edit before approving if needed)", "text": "Message (edit before approving if needed)",
+               "response": "Response: accepted, tentative or declined"}
+
+
+def edit_key(payload: dict) -> str:
+    """The one field of a proposal the approver may change on the page."""
+    return next((k for k in ("body", "text", "response") if k in payload), "")
+
+
 def render(pipe: Pipeline, csrf: str, message: str = "") -> str:
     e = html.escape
     out = [f"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
@@ -54,13 +63,24 @@ def render(pipe: Pipeline, csrf: str, message: str = "") -> str:
             flags = "".join(f"<span class=flag>{e(f)}</span>" for f in p["flags"])
             leaks = "".join(f"<div class=meta>Contains “{e(l['marker'])}”, which belongs to another role.</div>" for l in p["leaks"])
             to = ", ".join(pl.get("to", [])) or pl.get("channel", "")
-            text = pl.get("body", pl.get("text", pl.get("title", "")))
+            key = edit_key(pl)
+            text = pl.get(key, "")
+            extra = ""
+            if p["action"] == "calendar.accept":
+                clash = " · <strong>clashes with another commitment</strong>" if pl.get("conflict") else ""
+                extra = f"<div class=meta>{e(pl.get('start', ''))} to {e(pl.get('end', ''))}{clash}</div>"
+            elif p["action"] == "email.organize":
+                extra = "".join(f"<div class=meta>{e(c['id'])} → {e(c['label'])}{' · archive' if c['archive'] else ''}</div>"
+                                for c in pl.get("changes", [])[:12])
+            elif p["action"] == "app.write":
+                extra = f"<div class=meta>{e(json.dumps(pl.get('arguments', {}))[:400])}</div>"
             out.append(f"<div class=card>{flags}<strong>{e(pl.get('subject', pl.get('title', p['action'])))}</strong>"
-                       f"<div class=meta>{e(p['action'])} · from {e(pl.get('from', ''))} · to {e(to)} · id {e(p['id'])}</div>{leaks}"
+                       f"<div class=meta>{e(p['action'])} · from {e(pl.get('from', pl.get('account', '')))} · to {e(to)} · id {e(p['id'])}</div>{extra}{leaks}"
                        f"<form method=post action=/decide><input type=hidden name=csrf value='{csrf}'>"
                        f"<input type=hidden name=role value='{e(role.id)}'><input type=hidden name=id value='{e(p['id'])}'>"
-                       f"<label for='b{e(p['id'])}'>Draft (edit before approving if needed)</label>"
-                       f"<textarea id='b{e(p['id'])}' name=body>{e(text)}</textarea><div class=row>"
+                       + (f"<label for='b{e(p['id'])}'>{e(EDIT_LABELS[key])}</label>"
+                          f"<textarea id='b{e(p['id'])}' name=body>{e(str(text))}</textarea>" if key else "")
+                       + "<div class=row>"
                        "<button class=ok name=decision value=approve>Approve</button>"
                        "<button class=no name=decision value=reject>Reject</button></div></form></div>")
         if not pending and not review:
@@ -131,10 +151,13 @@ def make_server(pipe: Pipeline, approver: str, executor: Executor | None = None,
                     p = gate.get(form.get("id", ""))
                     decision = form.get("decision", "")
                     edited = None
-                    if decision == "approve":
-                        key = "body" if "body" in p["payload"] else ("text" if "text" in p["payload"] else "title")
-                        if form.get("body", "").replace("\r\n", "\n") != str(p["payload"].get(key, "")):
-                            decision, edited = "edit", {**p["payload"], key: form["body"].replace("\r\n", "\n")}
+                    key = edit_key(p["payload"])
+                    if decision == "approve" and key:
+                        new = form.get("body", "").replace("\r\n", "\n").strip()
+                        if key == "response" and new not in ("accepted", "tentative", "declined"):
+                            raise GateError("response must be accepted, tentative or declined")
+                        if new != str(p["payload"].get(key, "")).strip():
+                            decision, edited = "edit", {**p["payload"], key: new}
                     p = gate.decide(p["id"], decision, approver, edited_payload=edited)
                     msg = f"{p['status'].capitalize()}."
                     if p["status"] == "approved" and executor is not None:

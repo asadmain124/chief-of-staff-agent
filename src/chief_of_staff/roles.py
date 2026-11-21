@@ -9,7 +9,8 @@ from pathlib import Path
 import yaml
 from jsonschema import Draft202012Validator
 
-PERMISSION_KEYS = ("email.send", "calendar.accept", "calendar.create_hold", "chat.post", "tasks.create")
+PERMISSION_KEYS = ("email.send", "email.organize", "calendar.accept", "calendar.create_hold", "chat.post",
+                   "tasks.create", "app.write")
 
 
 class RoleConfigError(Exception):

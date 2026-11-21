@@ -59,8 +59,10 @@ def _google_server(role: Role, address: str, port: int) -> dict:
 
 
 GOVERNED_RULES = """## Tools
-You have five tools from the chief-of-staff server: inbox_list, inbox_read, propose_reply, tasks_list, calendar_day.
-They only see this role. To answer an email, call propose_reply; the draft waits for the user's approval.
+Your only tools come from the chief-of-staff server, and they only see this role:
+inbox_list, inbox_read, propose_reply, tasks_list, calendar_day, free_slots, propose_hold, waiting_on, apps_list, app_call.
+To answer an email or chat message, call propose_reply. To suggest meeting times, call free_slots first and offer only
+those times. Everything you propose waits for the user's approval; you cannot send, post, accept or change anything yourself.
 """
 
 

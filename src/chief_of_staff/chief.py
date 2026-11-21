@@ -60,23 +60,41 @@ def propose_slots(exports: list[dict], day: str, duration_min: int = 30, work_ho
     return slots
 
 
-def role_brief(ctx: RoleContext, day: str) -> str:
+def role_brief(ctx: RoleContext, day: str, waiting: list[dict] | None = None) -> str:
     """Morning brief for one role. Runs inside the role and may use everything the role owns."""
-    inbox = ctx.read_json("inbox.json", [])
+    inbox = sorted(ctx.read_json("inbox.json", []), key=lambda r: -r.get("triage", {}).get("priority", 0))
     review = ctx.read_json("review.json", [])
     pending = [p for p in ctx.read_json("approvals.json", {}).values() if p["status"] == "pending"]
     tasks = [t for t in ctx.read_json("tasks.json", []) if not t.get("done")]
     events = [e for e in ctx.read_json("calendar.json", []) if e["start"].startswith(day)]
+
+    def cat(name: str) -> list[dict]:
+        return [r for r in inbox if r.get("triage", {}).get("category", "fyi") == name]
+
+    def line(r: dict) -> str:
+        flag = f" ⚠ flagged: {', '.join(r['flags'])}" if r["flags"] else ""
+        why = "; ".join(r.get("triage", {}).get("reasons", [])[1:])
+        return f"- **{r['item']['subject']}** from {r['item']['sender']}" + (f" ({why})" if why else "") + flag
+
     lines = [f"# Morning brief: {ctx.role.display_name}", "", f"{day} · role `{ctx.role_id}`", "", "## Today"]
     lines += [f"- {e['start'][11:16]}–{e['end'][11:16]} {e.get('title', 'Busy')}" for e in sorted(events, key=lambda e: e["start"])] or ["- No events."]
-    lines += ["", f"## Inbox ({len(inbox)})"]
-    for r in inbox:
-        flag = f" ⚠ flagged: {', '.join(r['flags'])}" if r["flags"] else ""
-        lines.append(f"- {r['item']['sender']}: {r['item']['subject']}{flag}")
-    lines += ["", f"## Needs your review ({len(review)})"]
+    lines += ["", f"## Needs a reply ({len(cat('needs_reply'))})"]
+    lines += [line(r) for r in cat("needs_reply")] or ["- Nothing."]
+    if cat("invite"):
+        lines += ["", f"## Invitations ({len(cat('invite'))})"] + [line(r) for r in cat("invite")]
+    if waiting:
+        lines += ["", f"## Waiting on others ({len(waiting)})"]
+        lines += [f"- {', '.join(f['to'])}: {f['subject']} (since {f['sent_at'][:10]})" for f in waiting]
+    lines += ["", f"## For information ({len(cat('fyi'))})"]
+    lines += [line(r) for r in cat("fyi")] or ["- Nothing."]
+    quiet = len(cat("newsletter")) + len(cat("notification"))
+    if quiet:
+        lines += ["", f"{len(cat('newsletter'))} newsletters and {len(cat('notification'))} automatic notifications are not listed."]
+    lines += ["", f"## Needs filing ({len(review)})"]
     lines += [f"- {r['item']['subject']} ({r['decision']['reason']})" for r in review] or ["- Nothing."]
-    lines += ["", f"## Drafts waiting for approval ({len(pending)})"]
-    lines += [f"- `{p['id']}` {p['action']}: {p['payload'].get('subject', '')}" for p in pending] or ["- Nothing."]
+    lines += ["", f"## Waiting for your approval ({len(pending)})"]
+    lines += [f"- `{p['id']}` {p['action']}: {p['payload'].get('subject', p['payload'].get('title', p['payload'].get('text', '')))}"
+              for p in pending] or ["- Nothing."]
     lines += ["", f"## Open tasks ({len(tasks)})"]
     lines += [f"- {t['title']}" for t in tasks] or ["- Nothing."]
     return "\n".join(lines) + "\n"

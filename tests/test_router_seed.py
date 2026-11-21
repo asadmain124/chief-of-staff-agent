@@ -44,6 +44,7 @@ def test_zero_cross_role_leaks_in_drafts(seed, registry, pipe):
             drafts += 1
             assert p["role_id"] == role.id
             assert p["status"] == "pending"                       # nothing is sent
+            assert p["action"] == "email.send"
             assert p["payload"]["from"] in role.email_addresses   # right account
             assert role.signature in p["payload"]["body"]         # right signature
             assert leak_findings(registry, role, p["payload"]["subject"] + "\n" + p["payload"]["body"]) == []
@@ -51,4 +52,4 @@ def test_zero_cross_role_leaks_in_drafts(seed, registry, pipe):
         for rec in ctx.read_json("inbox.json", []) + ctx.read_json("review.json", []):
             assert rec["item"]["account"] in role.account_ids
     print(f"\ndrafts checked: {drafts}, leaks: 0")
-    assert drafts >= 35
+    assert drafts >= 15      # only emails that ask for something get a draft

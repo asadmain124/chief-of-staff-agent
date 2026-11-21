@@ -117,6 +117,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default="build/hermes-profiles")
     p.add_argument("--only", nargs="*")
     p.add_argument("--direct", action="store_true", help="Phase 0: connect the agent straight to Google, read + draft only")
+    p = sub.add_parser("meeting", help="add meeting notes or a transcript to a role")
+    p.add_argument("op", choices=["add"])
+    p.add_argument("file")
+    p.add_argument("--role", required=True)
+    p.add_argument("--title", required=True)
+    p.add_argument("--date", default=date.today().isoformat())
+    p = sub.add_parser("apps", help="list other apps bound to each role, or show the catalog of vetted servers")
+    p.add_argument("op", choices=["list", "catalog", "tools"])
+    p.add_argument("--role")
+    p.add_argument("--app")
     p = sub.add_parser("mcp-serve", help="role-scoped tool server for the agent engine")
     p.add_argument("--role", required=True)
     args = ap.parse_args(argv)
@@ -235,12 +245,38 @@ def main(argv: list[str] | None = None) -> int:
         out.mkdir(parents=True, exist_ok=True)
         for rid in ([args.role] if args.role else registry.ids()):
             path = out / f"{rid}-{args.date}.md"
-            path.write_text(role_brief(pipe.ctx(rid), args.date))
+            path.write_text(role_brief(pipe.ctx(rid), args.date, pipe.waiting_on(rid)))
             print(path)
         if not args.role:
             path = out / f"combined-{args.date}.md"
             path.write_text(combined_brief(_exports(pipe), {r.id: r.display_name for r in registry}, args.date))
             print(path)
+    elif args.cmd == "meeting":
+        from .meetings import add_meeting
+        m = add_meeting(pipe.ctx(args.role), args.title, args.date, Path(args.file).read_text())
+        note = " (flagged: no tasks created)" if m["flags"] else ""
+        print(f"{len(m['actions'])} action items, {len(m['decisions'])} decisions{note}")
+    elif args.cmd == "apps":
+        if args.op == "list":
+            from .apps import RoleApps
+            for r in registry:
+                for a in RoleApps(r).describe():
+                    print(f"[{r.id}] {a['app']}: read {len(a['read_tools'])} tools, write {len(a['write_tools'])} tools")
+        elif args.op == "tools":
+            from .apps import RoleApps
+            apps = RoleApps(registry.get(args.role))
+            app = next((a for a in registry.get(args.role).raw.get("apps", []) if a["name"] == args.app), None)
+            if app is None:
+                print(f"role {args.role} has no app {args.app}", file=sys.stderr)
+                return 1
+            with apps._launch(app) as mcp:
+                allowed = set(app["read_tools"]) | set(app.get("write_tools", []))
+                for t in mcp.list_tools():
+                    print(f"{'listed  ' if t in allowed else 'blocked '} {t}")
+        else:
+            catalog = Path(args.roles).resolve().parent / "apps" / "catalog.yaml"
+            for entry in yaml.safe_load(catalog.read_text())["apps"]:
+                print(f"{entry['name']:12} {entry['license']:12} {entry['summary']}")
     elif args.cmd == "schedule":
         exports = _exports(pipe)
         day = [{**e, "busy": [b for b in e["busy"] if b["start"].startswith(args.date)]} for e in exports]

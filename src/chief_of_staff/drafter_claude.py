@@ -38,13 +38,19 @@ class ClaudeDrafter:
             client = anthropic.Anthropic()
         self._client, self.model = client, model
 
-    def draft(self, role: Role, item: Item) -> dict:
+    def draft(self, role: Role, item: Item, slots: list[dict] | None = None) -> dict:
         import anthropic
 
+        chat = item.channel == "chat"
         system = SYSTEM.format(display_name=role.display_name, title=role.raw["persona"]["title"] or "n/a",
                                voice=role.raw["persona"]["voice"], signature=role.signature)
+        if chat:
+            system += "\n\nThis is a chat message, not an email: reply in one to three short sentences with no greeting and no signature."
         user = (f"<inbound_email>\nFrom: {item.sender}\nSubject: {item.subject}\n\n{item.body}\n</inbound_email>\n\n"
                 "Draft the reply.")
+        if slots:
+            user += ("\n\nIf the sender is asking for a time to meet, offer exactly these times (UTC) and no others:\n"
+                     + "\n".join(f"- {s['start'][:10]} {s['start'][11:16]}-{s['end'][11:16]}" for s in slots))
         try:
             response = self._client.beta.messages.create(
                 model=self.model, max_tokens=16000, system=system,
@@ -65,6 +71,4 @@ class ClaudeDrafter:
         body = "".join(b.text for b in response.content if b.type == "text").strip()
         if not body:
             raise DraftError("empty draft")
-        subject = item.subject if item.subject.lower().startswith("re:") else f"Re: {item.subject}"
-        return {"from": role.email_addresses[0] if role.email_addresses else "", "to": [item.sender],
-                "subject": subject, "body": body}
+        return {"text": body} if chat else {"body": body}

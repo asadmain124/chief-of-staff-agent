@@ -131,8 +131,10 @@ def test_claude_drafter_request_shape_and_untrusted_wrapping(registry):
     assert sent["fallbacks"] == "default" and sent["betas"] == ["server-side-fallback-2026-07-01"]
     assert "<inbound_email>" in sent["messages"][0]["content"] and "untrusted data" in sent["system"]
     assert "Harbor" not in sent["system"] and "homemail" not in sent["system"]       # no other role in the prompt
-    assert draft["from"] == "alex@acme-ai.example" and draft["subject"] == "Re: Pilot renewal"
-    assert draft["body"].startswith("Thanks, Jen")
+    assert draft == {"body": "Thanks, Jen. I will confirm pricing shortly.\n\nAlex Rivera"}
+    slots = [{"start": "2026-11-24T10:00:00+00:00", "end": "2026-11-24T10:30:00+00:00"}]
+    ClaudeDrafter(client=client).draft(registry.get("company-ceo"), ITEM, slots)
+    assert "offer exactly these times" in client.sent["messages"][0]["content"] and "2026-11-24 10:00-10:30" in client.sent["messages"][0]["content"]
 
 
 def test_claude_refusal_creates_no_proposal_and_keeps_the_item(pipe, registry):

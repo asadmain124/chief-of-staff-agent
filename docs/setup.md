@@ -4,7 +4,7 @@
 
 ```bash
 pip install -e '.[dev]'
-pytest -q                                   # 47 tests
+pytest -q                                   # 65 tests
 cos ingest tests/fixtures/seed_emails.json  # 50 sample emails into 3 example roles
 cos web                                     # open the printed link, approve / edit / reject
 cos brief --date 2026-11-20                 # writes briefs/*.md
@@ -22,6 +22,26 @@ cos validate
 Then edit each `roles/*.yaml`: add `match.contacts`, `match.keywords`, `leak_markers` and the persona.
 For Slack add `channels: [C0123456789]` under the chat account. For ClickUp set
 `tasks: {provider: clickup, list_id: "123"}`.
+
+Optional settings per role:
+
+```yaml
+accounts:
+  chat: [{provider: slack, workspace: acme, channels: [C0123456789, D0123456789], user_id: U0123456789}]
+triage:
+  archive: [newsletter, notification]   # moved out of the inbox when you approve the filing proposal
+  followup_days: 3                      # when an unanswered email shows under "Waiting on others"
+  label_prefix: CoS
+apps:                                   # any other MCP server; see `cos apps catalog`
+  - name: github
+    command: [<pinned launch command from the project's README>]
+    secrets: {GITHUB_PERSONAL_ACCESS_TOKEN: github-token-company-ceo}
+    read_tools: [<tools the agent may call>]
+    write_tools: [<tools that need your approval>]
+```
+
+Run `cos apps tools --role <id> --app <name>` to see an app's tools and which are listed. A tool
+in neither list cannot be called. Meeting notes: `cos meeting add notes.txt --role <id> --title "Pricing review"`.
 
 ## 3. Store secrets in the keychain (10 minutes)
 

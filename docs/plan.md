@@ -12,7 +12,7 @@ Setup and testing: `docs/setup.md`.
 | 2 Multi-provider and calendar | **Built against fake servers, never run against a live account** | First live run of each connector; calendar accept and hold actions |
 | 3 Hosted beta | **Files written, image never built** | Build and run the container; OAuth verification paperwork; design partners |
 
-"Tests pass" means 47 automated tests. No test touches a real Google, Microsoft, Slack, ClickUp
+"Tests pass" means 65 automated tests. No test touches a real Google, Microsoft, Slack, ClickUp
 or Anthropic account, and the container image has not been built (no Docker daemon here).
 
 ## How it fits together
@@ -48,6 +48,9 @@ Hermes profile (1 per role) -> `cos mcp-serve --role X` -> that role's inbox and
 | `web.py` | Approval page |
 | `onboard.py` | Generates role profiles from a list of accounts |
 | `secrets.py` | Keychain or mounted secret files; never config |
+| `triage.py` | Category, priority, invite detection, quote stripping |
+| `apps.py` | Any other MCP app bound to a role, with read and write tool lists |
+| `meetings.py` | Meeting notes or transcripts into decisions and tasks |
 
 ## Acceptance criteria
 
@@ -93,18 +96,36 @@ The 50 emails are synthetic. Real accuracy comes from the Phase 0 misroute log.
 | Google and Microsoft verification submitted | NOT DONE (only you can submit) | `docs/distribution-gates.md` |
 | 5 design partners for 2 weeks | NOT DONE | n/a |
 
+## Features by app
+
+| App | Reads | Proposes for approval | Not built |
+| --- | --- | --- | --- |
+| Gmail | Inbox with thread, cc, list headers, attachment names; quoted history stripped | Reply in the same thread (to Drafts or sent); label by category; archive newsletters and notifications | Attachment contents, forwarding, snooze, filters |
+| Google Calendar | 7 days of events for the role's own brief | RSVP to an invitation; create a hold | Moving or cancelling events, out of office |
+| Outlook mail | Same as Gmail, plus meeting-request detection | Draft or send; category and archive | Reply inside the same conversation (drafts are new messages) |
+| Outlook calendar | 7 days of events | Accept, tentative, decline; create a hold | Moving or cancelling events |
+| Slack | Listed channels and DMs; threads; mentions of you | Reply in the thread, only when a DM or a mention asks for something | Search, reactions, unread counts |
+| Teams | Recent chats; one-to-one chats count as direct | Reply in the chat | Channel messages |
+| ClickUp | n/a | Create a task in the role's list | Reading or updating tasks |
+| Any MCP app | Tools you list under `read_tools`; results marked untrusted | Tools you list under `write_tools` | Tools in neither list cannot be called |
+
+Across apps: triage into five categories with a 0–100 priority, per-role contact counts,
+follow-up tracking ("waiting on others"), meeting-time suggestions that are only made when every
+role's calendar is synced, meeting notes into tasks, and a brief ordered by priority.
+
 ## Known limits
 
-- **Connector parsing is unproven.** The Google server returns formatted text, not JSON. The
-  parsers follow the formats in the package source. Expect to adjust them on the first live run.
-- **Calendar actions are not connected.** `calendar.accept` and `calendar.create_hold` can be
-  proposed and approved, but there is no connector call behind them yet.
-- **Calendar titles are not fetched.** Synced calendars hold busy blocks only.
+- **Nothing has run against a live account.** Connectors are tested against fake servers that
+  answer in the formats read from each package's source. Expect to adjust parsers on first use.
+- **Invitations are matched to calendar events by title.** If no event matches, the invite shows in the brief with no RSVP proposal.
+- **Triage and task extraction are rule-based.** They decide presentation and drafting only.
+- **Slot suggestions assume UTC and 09:00–17:00.** Time zones and working hours per role are not built.
+- **Microsoft cannot narrow its tools per launch.** Google and Slack processes start with only the scopes for one job; the Microsoft server does not offer that.
 - **In-process isolation is by capability, not by OS.** Hosted mode relies on one container per user.
-- **Injection flagging is pattern-based.** The real control is that flagged items create no
-  proposals and nothing runs without approval.
+- **Injection flagging is pattern-based.** The real control is that flagged items create no proposals and nothing runs without approval.
 - **Google tokens are stored as files** by the connector, in one private directory per role.
 - **The Claude drafter is outside the strict license list** (see `THIRD_PARTY_LICENSES.md`).
+- **The container image has never been built.**
 
 ## Assumptions made for you
 

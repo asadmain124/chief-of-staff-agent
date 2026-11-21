@@ -51,6 +51,48 @@ Excluded: Executive Copilot MCP (AGPL-3.0).
   meet "encrypted at rest in a secrets manager" by itself. See `docs/plan.md`, open decision 7.
 - **OpenWork's license is split.** Everything in `ee/` needs a subscription for production use.
 
+## Components to add next
+
+From a second research pass on 2026-11-21. License, stars and archive status were read from each
+project's GitHub page by a research agent; I did not re-open every page myself. Nothing in this
+section is integrated yet. The app servers that passed are listed in `apps/catalog.yaml`.
+
+### Adopt first
+
+| # | Project | License | Gives us | How |
+| --- | --- | --- | --- | --- |
+| 1 | [sandbox-runtime](https://github.com/anthropic-experimental/sandbox-runtime) | Apache-2.0 | File and network allowlist per connector process, no container needed | Wrap each connector launch. Labelled a beta research preview. |
+| 2 | [CaMeL](https://github.com/google-research/camel-prompt-injection) and the design-patterns paper | Apache-2.0 | The pattern we already follow: the reader of untrusted mail has no tools | Design reference only. The repo is unmaintained. |
+| 3 | [AgentDojo](https://github.com/ethz-spylab/agentdojo) | MIT | A prompt-injection attack suite | Run it against the drafter and the agent before any role goes live. |
+| 4 | [LlamaFirewall](https://github.com/meta-llama/PurpleLlama) | Code MIT; model weights under the Llama community licence | A trained injection classifier to replace our regex flags | Python library. The model licence needs your decision. |
+| 5 | [Cedar](https://github.com/cedar-policy/cedar) with [cedar-py](https://github.com/k9securityio/cedar-py) | Apache-2.0 | Per-role tool permissions as reviewable policy | Replace the permission lookup once roles need finer rules. cedar-py is small (70 stars). |
+| 6 | [OneCLI](https://github.com/onecli/onecli) | Apache-2.0, except `ee/` | A proxy that injects credentials so connectors never hold tokens | One identity per role. Solves the tokens-as-files gap. Avoid `ee/`. |
+| 7 | [icalendar](https://github.com/collective/icalendar), [dateparser](https://github.com/scrapinghub/dateparser), [talon](https://github.com/mailgun/talon) | BSD-2, BSD-3, Apache-2.0 | Invite parsing, natural-language dates, quote and signature stripping | Python libraries. We use small built-in versions today. |
+| 8 | [Tessera](https://github.com/transparency-dev/tessera) | Apache-2.0 | An external anchor for the audit log's hash chain | Periodically publish the chain head, so deleting the local log is detectable. |
+| 9 | [Graphiti](https://github.com/getzep/graphiti) | Apache-2.0 | Relationship memory: who people are and what was promised | One graph database per role. Its `group_id` is not an access boundary. |
+| 10 | [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [whisperX](https://github.com/m-bain/whisperX) | MIT, BSD-2 | Local meeting transcription feeding `cos meeting add` | Python libraries. whisperX's speaker model is CC-BY-4.0 and gated. |
+
+### Ideas taken from other assistants
+
+| Project | License | Idea | Status here |
+| --- | --- | --- | --- |
+| [claude-chief-of-staff](https://github.com/mimurchison/claude-chief-of-staff) | MIT | Goals drive triage; contacts go stale | Built: role `priorities` raise triage scores; per-role contact counts. Staleness alerts not built. |
+| [rowboat](https://github.com/rowboatlabs/rowboat) | Apache-2.0 | Knowledge graph from mail, meetings and chat as local Markdown | Not built. Graphiti is the likely route. |
+| [Zero](https://github.com/Mail-0/Zero) | MIT | Self-hostable AI mail client | Interface reference only. |
+| GAIA | PolyForm Noncommercial, blocked | "Waiting on you / waiting on them" desk | Built independently as follow-up tracking. No code used. |
+
+### Do not use
+
+| Project | Reason |
+| --- | --- |
+| immudb | Business Source License 1.1 |
+| OpenBao | MPL-2.0, outside the allow list |
+| GAIA, inbox-ai | Non-commercial licences |
+| llm-guard, rebuff, oso, salesforcecli/mcp | Archived |
+| Daytona | Archived and moved to a private codebase |
+| OneCLI `ee/`, Infisical `ee`, Anarlog enterprise parts | Commercial licence inside a permissive repo |
+| Prompt Guard and Llama Guard weights | Llama community licence (the LlamaFirewall code is MIT) |
+
 ## Sources
 
 - [Hermes Agent profiles docs](https://hermes-agent.nousresearch.com/docs/user-guide/profiles)

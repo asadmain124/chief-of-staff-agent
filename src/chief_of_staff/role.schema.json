@@ -97,9 +97,14 @@
                 "type": "array",
                 "items": {
                   "type": "string",
-                  "pattern": "^[A-Z0-9]{6,}$"
+                  "pattern": "^[CDG][A-Z0-9]{6,}$"
                 },
-                "description": "Slack channel IDs this role reads and may post to after approval."
+                "description": "Slack channel, group or DM IDs this role reads and may post to after approval."
+              },
+              "user_id": {
+                "type": "string",
+                "pattern": "^[UW][A-Z0-9]{6,}$",
+                "description": "Your Slack user ID in this workspace, used to detect mentions."
               }
             }
           }
@@ -204,6 +209,12 @@
         },
         "tasks.create": {
           "$ref": "#/$defs/perm"
+        },
+        "email.organize": {
+          "$ref": "#/$defs/perm"
+        },
+        "app.write": {
+          "$ref": "#/$defs/perm"
         }
       }
     },
@@ -242,6 +253,83 @@
         "board_confidential",
         "personal"
       ]
+    },
+    "triage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "archive": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "newsletter",
+              "notification"
+            ]
+          },
+          "description": "Categories to move out of the inbox once you approve the filing proposal."
+        },
+        "followup_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "label_prefix": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9 _-]{1,20}$"
+        }
+      }
+    },
+    "apps": {
+      "type": "array",
+      "description": "Other MCP apps bound to this role (Notion, Linear, Jira, GitHub ...).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "command",
+          "read_tools"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{1,30}$"
+          },
+          "command": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "secrets": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{1,60}$"
+            },
+            "description": "ENV_VAR: secret-name. Values come from the keychain, never from this file."
+          },
+          "read_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "write_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {
