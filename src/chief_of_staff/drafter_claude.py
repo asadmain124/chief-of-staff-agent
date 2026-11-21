@@ -22,9 +22,26 @@ class ClaudeDrafter:
             client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
         self._client, self.model = client, model or DEFAULT_MODEL
 
-    def draft(self, role: Role, item: Item, slots: list[dict] | None = None) -> dict:
-        import anthropic
+    @staticmethod
+    def _translate(e: Exception) -> DraftError:
+        """Map SDK errors to a plain message. Works without the SDK installed (a client was injected)."""
+        try:
+            import anthropic
+        except ImportError:
+            return DraftError(f"model request failed ({type(e).__name__})")
+        if isinstance(e, anthropic.AuthenticationError):
+            return DraftError("the API key was rejected")
+        if isinstance(e, anthropic.NotFoundError):
+            return DraftError("model not found")
+        if isinstance(e, anthropic.RateLimitError):
+            return DraftError("rate limited; try again later")
+        if isinstance(e, anthropic.APIStatusError):
+            return DraftError(f"model API error {e.status_code}")
+        if isinstance(e, anthropic.APIConnectionError):
+            return DraftError("could not reach the model API")
+        return DraftError(f"model request failed ({type(e).__name__})")
 
+    def draft(self, role: Role, item: Item, slots: list[dict] | None = None) -> dict:
         system, user = build_prompt(role, item, slots)
         try:
             response = self._client.beta.messages.create(
@@ -33,16 +50,8 @@ class ClaudeDrafter:
                 betas=[FALLBACK_BETA], fallbacks="default",
                 messages=[{"role": "user", "content": user}],
             )
-        except anthropic.AuthenticationError as e:
-            raise DraftError("the API key was rejected") from e
-        except anthropic.NotFoundError as e:
-            raise DraftError("model not found") from e
-        except anthropic.RateLimitError as e:
-            raise DraftError("rate limited; try again later") from e
-        except anthropic.APIStatusError as e:
-            raise DraftError(f"model API error {e.status_code}") from e
-        except anthropic.APIConnectionError as e:
-            raise DraftError("could not reach the model API") from e
+        except Exception as e:
+            raise self._translate(e) from e
         if response.stop_reason == "refusal":
             raise DraftError("the model declined to draft this reply")
         if response.stop_reason == "max_tokens":

@@ -145,3 +145,17 @@ def test_claude_refusal_creates_no_proposal_and_keeps_the_item(pipe, registry):
                      subject="Pilot renewal", body="Could we renew?"))
     ctx = pipe.ctx("company-ceo")
     assert Gate(ctx, registry).list() == [] and len(ctx.read_json("inbox.json", [])) == 1
+
+
+def test_claude_drafter_works_without_the_optional_sdk_installed(registry, monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, "anthropic", None)          # makes `import anthropic` fail, as in a plain install
+    assert ClaudeDrafter(client=FakeClient()).draft(registry.get("company-ceo"), ITEM)["body"].startswith("Thanks")
+
+    class Broken(FakeClient):
+        def create(self, **kw):
+            raise RuntimeError("boom")
+    with pytest.raises(DraftError, match="model request failed"):
+        ClaudeDrafter(client=Broken()).draft(registry.get("company-ceo"), ITEM)
+    with pytest.raises(DraftError, match="not installed"):
+        ClaudeDrafter()
