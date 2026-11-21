@@ -1,0 +1,5 @@
+# Copy to cos.yaml. No secrets in this file.
+delivery: drafts      # local = outbox file only | drafts = provider Drafts folder | send = send after approval
+drafter: claude       # template | claude (needs: pip install '.[claude]' and an Anthropic API key)
+model: claude-opus-5-5
+sync_minutes: 15

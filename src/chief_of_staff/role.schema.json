@@ -3,68 +3,254 @@
   "title": "Role profile",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "display_name", "accounts", "match", "persona", "memory_namespace", "permissions", "share_out", "confidentiality"],
+  "required": [
+    "id",
+    "display_name",
+    "accounts",
+    "match",
+    "persona",
+    "memory_namespace",
+    "permissions",
+    "share_out",
+    "confidentiality"
+  ],
   "properties": {
-    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"},
-    "display_name": {"type": "string", "minLength": 1},
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 1
+    },
     "accounts": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "email": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["provider", "address"],
-          "properties": {"provider": {"enum": ["google", "microsoft"]}, "address": {"type": "string", "pattern": "^[^@\\s]+@[^@\\s]+$"}}}},
-        "calendar": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["provider", "id"],
-          "properties": {"provider": {"enum": ["google", "microsoft"]}, "id": {"type": "string", "minLength": 1}}}},
-        "chat": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["provider", "workspace"],
-          "properties": {"provider": {"enum": ["slack", "teams"]}, "workspace": {"type": "string", "minLength": 1}}}}
+        "email": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "provider",
+              "address"
+            ],
+            "properties": {
+              "provider": {
+                "enum": [
+                  "google",
+                  "microsoft"
+                ]
+              },
+              "address": {
+                "type": "string",
+                "pattern": "^[^@\\s]+@[^@\\s]+$"
+              }
+            }
+          }
+        },
+        "calendar": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "provider",
+              "id"
+            ],
+            "properties": {
+              "provider": {
+                "enum": [
+                  "google",
+                  "microsoft"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "chat": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "provider",
+              "workspace"
+            ],
+            "properties": {
+              "provider": {
+                "enum": [
+                  "slack",
+                  "teams"
+                ]
+              },
+              "workspace": {
+                "type": "string",
+                "minLength": 1
+              },
+              "channels": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Z0-9]{6,}$"
+                },
+                "description": "Slack channel IDs this role reads and may post to after approval."
+              }
+            }
+          }
+        }
       }
     },
     "match": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "domains": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9.-]+\\.[a-z]{2,}$"}},
-        "contacts": {"type": "array", "items": {"type": "string", "pattern": "^[^@\\s]+@[^@\\s]+$"}},
-        "keywords": {"type": "array", "items": {"type": "string", "minLength": 3}}
+        "domains": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9.-]+\\.[a-z]{2,}$"
+          }
+        },
+        "contacts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^@\\s]+@[^@\\s]+$"
+          }
+        },
+        "keywords": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 3
+          }
+        }
       }
     },
     "persona": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["title", "voice"],
+      "required": [
+        "title",
+        "voice"
+      ],
       "properties": {
-        "title": {"type": "string"},
-        "voice": {"type": "string"},
-        "signature_file": {"type": "string", "pattern": "^signatures/[A-Za-z0-9._-]+$"}
+        "title": {
+          "type": "string"
+        },
+        "voice": {
+          "type": "string"
+        },
+        "signature_file": {
+          "type": "string",
+          "pattern": "^signatures/[A-Za-z0-9._-]+$"
+        }
       }
     },
-    "priorities": {"type": "array", "items": {"type": "string"}},
-    "tasks": {"type": "object", "additionalProperties": false, "required": ["provider"],
-      "properties": {"provider": {"enum": ["clickup", "local"]}, "space": {"type": "string"}}},
-    "memory_namespace": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"},
+    "priorities": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tasks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider"
+      ],
+      "properties": {
+        "provider": {
+          "enum": [
+            "clickup",
+            "local"
+          ]
+        },
+        "space": {
+          "type": "string"
+        },
+        "list_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "ClickUp list that receives this role's tasks."
+        }
+      }
+    },
+    "memory_namespace": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+    },
     "permissions": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "email.send": {"$ref": "#/$defs/perm"},
-        "calendar.accept": {"$ref": "#/$defs/perm"},
-        "calendar.create_hold": {"$ref": "#/$defs/perm"},
-        "chat.post": {"$ref": "#/$defs/perm"},
-        "tasks.create": {"$ref": "#/$defs/perm"}
+        "email.send": {
+          "$ref": "#/$defs/perm"
+        },
+        "calendar.accept": {
+          "$ref": "#/$defs/perm"
+        },
+        "calendar.create_hold": {
+          "$ref": "#/$defs/perm"
+        },
+        "chat.post": {
+          "$ref": "#/$defs/perm"
+        },
+        "tasks.create": {
+          "$ref": "#/$defs/perm"
+        }
       }
     },
     "share_out": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "calendar": {"enum": ["none", "free_busy"]},
-        "tasks": {"enum": ["none", "titles_only"]},
-        "in_combined_brief": {"type": "boolean"}
+        "calendar": {
+          "enum": [
+            "none",
+            "free_busy"
+          ]
+        },
+        "tasks": {
+          "enum": [
+            "none",
+            "titles_only"
+          ]
+        },
+        "in_combined_brief": {
+          "type": "boolean"
+        }
       }
     },
-    "leak_markers": {"type": "array", "items": {"type": "string", "minLength": 3},
-      "description": "Extra strings (org names, tagged document IDs) that must never appear in another role's outgoing text."},
-    "confidentiality": {"enum": ["internal", "board_confidential", "personal"]}
+    "leak_markers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 3
+      },
+      "description": "Extra strings (org names, tagged document IDs) that must never appear in another role's outgoing text."
+    },
+    "confidentiality": {
+      "enum": [
+        "internal",
+        "board_confidential",
+        "personal"
+      ]
+    }
   },
-  "$defs": {"perm": {"enum": ["approve", "auto", "deny"]}}
+  "$defs": {
+    "perm": {
+      "enum": [
+        "approve",
+        "auto",
+        "deny"
+      ]
+    }
+  }
 }

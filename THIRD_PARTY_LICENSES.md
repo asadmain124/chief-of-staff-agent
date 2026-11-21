@@ -28,14 +28,28 @@ Licenses read from each package's own metadata on 2026-11-21.
 | hermes-agent | 0.19.0 | MIT | PyPI wheel metadata (`License-Expression: MIT`) | Agent engine, one profile per role |
 | workspace-mcp (google_workspace_mcp) | 2.6.0 | MIT | PyPI wheel metadata (`License-Expression: MIT`) | Gmail and Calendar connector, one instance per account |
 
-Not yet used; to be recorded here with a pinned version when Phase 2 adds them:
-ms-365-mcp-server (MIT), slack-mcp-server (MIT), mem0 (Apache-2.0).
+| @softeria/ms-365-mcp-server | 0.190.2 | MIT | npm package `package.json` | Microsoft 365 mail and calendar connector |
+| slack-mcp-server | 1.3.0 | MIT | npm package `package.json` | Slack connector, one workspace per role |
+| uv | 0.13.9 | MIT OR Apache-2.0 | PyPI wheel metadata | Runs workspace-mcp (`uvx`) in the container image |
+
+ClickUp is reached through its own REST API with the standard library; no package is involved.
+mem0 (Apache-2.0) is not used yet; role memory is a local store with the same namespace contract.
+
+## Optional extra: `claude`
+
+| Package | Version | License | Used for |
+| --- | --- | --- | --- |
+| anthropic | 2.12.0 | MIT | Reply drafting with Claude (`pip install '.[claude]'`) |
+
+The SDK is MIT, but its dependency tree includes `typing-extensions` (PSF-2.0), which is outside
+the allow list. It is therefore an optional extra, off by default, and not covered by the CI
+license check. Turning it on is a decision for Asad (open decision in `docs/plan.md`).
 
 ## Known gap
 
 Hermes Agent's own dependency tree has about 120 direct requirements, and it includes packages
 outside the allow list (for example `certifi`, MPL-2.0). They are not imported by this repo, but
-they are installed on any machine that runs the engine. See open decision 6 in `docs/plan.md`.
+they are installed on any machine that runs the engine. See the open decisions in `docs/plan.md`.
 
 ## Blocked
 

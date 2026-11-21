@@ -45,7 +45,7 @@ def test_combined_brief_contains_no_confidential_or_personal_content(pipe, regis
 
 
 def test_hermes_profiles_are_generated_without_secrets(registry, tmp_path):
-    dirs = write_profiles(registry, tmp_path, only=["company-ceo", "personal"])
+    dirs = write_profiles(registry, tmp_path, only=["company-ceo", "personal"], direct=True)
     assert sorted(d.name for d in dirs) == ["company-ceo", "personal"]
     ceo, personal = (tmp_path / "company-ceo/config.yaml").read_text(), (tmp_path / "personal/config.yaml").read_text()
     assert "alex@acme-ai.example" in ceo and "homemail" not in ceo

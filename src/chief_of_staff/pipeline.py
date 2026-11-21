@@ -86,8 +86,16 @@ class Pipeline:
         if tasks:
             existing = ctx.read_json("tasks.json", [])
             ctx.write_json("tasks.json", existing + [{"title": t, "source_item": item.id, "done": False} for t in tasks])
+            if ctx.role.raw.get("tasks", {}).get("provider") == "clickup" and ctx.role.raw["tasks"].get("list_id"):
+                for t in tasks:
+                    gate.propose("tasks.create", {"title": t}, source_item=item.id)
         if item.channel == "email" and not _NO_REPLY_RX.search(item.sender):
-            gate.propose("email.send", self.drafter.draft(ctx.role, item), source_item=item.id)
+            try:
+                draft = self.drafter.draft(ctx.role, item)
+            except Exception as e:  # a failed draft must not lose the item; it stays in the inbox
+                audit.append(actor="drafter", event="draft_failed", source_item=item.id, detail=type(e).__name__)
+            else:
+                gate.propose("email.send", draft, source_item=item.id)
         return decision
 
     def assign_review(self, owner_role: str, item_id: str, approver: str) -> None:

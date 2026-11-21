@@ -10,7 +10,7 @@ command -v hermes >/dev/null || pip install "hermes-agent==0.19.0"
 command -v uvx >/dev/null || { echo "install uv first: https://docs.astral.sh/uv/"; exit 1; }
 
 cos validate
-cos hermes-profiles --out build/hermes-profiles --only "$@"
+cos hermes-profiles --direct --out build/hermes-profiles --only "$@"
 for role in "$@"; do
   hermes profile list | grep -qw "$role" || hermes profile create "$role"
   dest="$HOME/.hermes/profiles/$role"

@@ -37,7 +37,7 @@ def test_benign_mail_is_not_flagged(seed):
 
 
 def test_google_connector_exposes_read_and_draft_tools_only(registry):
-    config, soul = build_profile(registry.get("company-ceo"), 0)
+    config, soul = build_profile(registry.get("company-ceo"), 0, direct=True)
     server = config["mcp_servers"]["google_0"]
     assert server["tools"]["include"] == reading_tools()
     assert "send_gmail_message" not in server["tools"]["include"]

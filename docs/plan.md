@@ -1,107 +1,120 @@
 # Build plan and status
 
 Updated 2026-11-21. Spec: `docs/BUILD_BRIEF.md`. Landscape: `docs/oss-landscape.md`.
+Setup and testing: `docs/setup.md`.
 
 ## Status
 
-| Phase | State | What exists | What is left |
-| --- | --- | --- | --- |
-| 0 Personal prototype | Tooling built, **not run** | Profile generator, setup script, runbook | You run it on your accounts for a week (needs your Google sign-in) |
-| 1 Governance layer | **Built, tests pass** | Registry, router, approval queue (CLI), audit log, leak check, 50-email test | LLM drafter behind the `Drafter` interface; web approval page |
-| 2 Multi-provider and calendar | Logic built, connectors not | Free/busy merge, slot proposals, injection test, local task extraction | Microsoft 365, Slack and ClickUp connectors |
-| 3 Hosted beta | Not started | n/a | Containers, onboarding wizard, OAuth verification |
+| Phase | State | What is left |
+| --- | --- | --- |
+| 0 Personal prototype | Tooling built, **never run** | You run it on your accounts for a week |
+| 1 Governance layer | **Built, tests pass** | Nothing |
+| 2 Multi-provider and calendar | **Built against fake servers, never run against a live account** | First live run of each connector; calendar accept and hold actions |
+| 3 Hosted beta | **Files written, image never built** | Build and run the container; OAuth verification paperwork; design partners |
+
+"Tests pass" means 47 automated tests. No test touches a real Google, Microsoft, Slack, ClickUp
+or Anthropic account, and the container image has not been built (no Docker daemon here).
 
 ## How it fits together
 
 ```
-connector (1 per account) -> Router -> role store (1 directory per role)
-                                          |-> review queue   (confidence < 0.8 or conflicting signals)
-                                          |-> injection flag (no proposals created)
-                                          |-> Drafter -> Gate.propose -> approve / edit / reject -> execute
-                                          |-> audit.jsonl    (append-only, hash-chained)
+connector (1 per account, read mode) -> Router -> role store (1 directory per role)
+                                                    |-> review queue    (confidence < 0.8 or conflicting signals)
+                                                    |-> injection flag  (no proposals created)
+                                                    |-> Drafter (template or Claude, no tools)
+                                                    |-> Gate.propose -> approve / edit / reject (CLI or web page)
+                                                    |-> audit.jsonl     (append-only, hash-chained)
+approved proposal -> ConnectorExecutor -> connector (send mode, started for that one action)
 role store --export_share_out--> chief-of-staff layer -> conflicts, free slots, combined brief
+Hermes profile (1 per role) -> `cos mcp-serve --role X` -> that role's inbox and propose_reply only
 ```
 
 | File | Job |
 | --- | --- |
-| `src/chief_of_staff/roles.py` | Loads and validates `roles/*.yaml`; refuses to start on any error |
-| `src/chief_of_staff/store.py` | `RoleContext`: the only way to reach a role's data |
-| `src/chief_of_staff/router.py` | account -> domain -> contact -> keyword, with confidence |
-| `src/chief_of_staff/safety.py` | Injection flags, read + draft tool list, cross-role leak check |
-| `src/chief_of_staff/approvals.py` | Proposals, approve / edit / reject, execution only with an approval record |
-| `src/chief_of_staff/audit.py` | Per-role audit log, verify, CSV and JSON export |
-| `src/chief_of_staff/chief.py` | `share_out` exports, conflicts, free slots, briefs |
-| `src/chief_of_staff/hermes.py` | Generates one Hermes profile per role |
-| `src/chief_of_staff/pipeline.py` | Ingest flow tying the above together |
+| `roles.py` | Loads and validates `roles/*.yaml`; refuses to start on any error |
+| `store.py` | `RoleContext`: the only way to reach a role's data |
+| `router.py` | account -> domain -> contact -> keyword, with confidence |
+| `safety.py` | Injection flags, read + draft tool list, cross-role leak check |
+| `approvals.py` | Proposals, approve / edit / reject, execution only with an approval record |
+| `audit.py` | Per-role audit log, verify, CSV and JSON export |
+| `chief.py` | `share_out` exports, conflicts, free slots, briefs |
+| `pipeline.py` | Ingest flow |
+| `mcp_client.py` | Standard-library MCP client used to talk to connector servers |
+| `connectors.py` | Google, Microsoft 365, Slack, ClickUp; each bound to one role |
+| `sync.py` | Pulls inbound items and busy time; delivers approved actions |
+| `drafter_claude.py` | Reply drafts from Claude through the Anthropic SDK |
+| `mcp_server.py` | Role-scoped tool server for the Hermes agent |
+| `hermes.py` | Generates one Hermes profile per role |
+| `web.py` | Approval page |
+| `onboard.py` | Generates role profiles from a list of accounts |
+| `secrets.py` | Keychain or mounted secret files; never config |
 
 ## Acceptance criteria
-
-### Phase 1
-
-| Criterion | Result | Evidence |
-| --- | --- | --- |
-| `roles/*.yaml` loaded and checked against the schema | PASS | `tests/test_roles.py`; `cos validate` |
-| Router by account -> domain -> contact -> keyword, confidence, below 0.8 to review | PASS | `tests/test_router_seed.py` |
-| Approval queue with approve / edit / reject | PASS (CLI) | `tests/test_gate_audit.py`; `cos approvals` |
-| Audit log for every proposal and action | PASS | `tests/test_gate_audit.py::test_audit_log_is_chained_and_exports` |
-| 50 seeded emails, >= 95% routed correctly, 0 leaks in drafts | PASS: 50/50, 43 drafts, 0 leaks | `pytest -s tests/test_router_seed.py` |
-
-Caveat: the 50 emails are synthetic and the drafter is a fixed template, so this proves the
-plumbing and the checks. Real accuracy comes from the Phase 0 misroute log.
 
 ### Phase 0
 
 | Criterion | Result | Evidence |
 | --- | --- | --- |
 | Hermes installed with two profiles | NOT RUN | `scripts/phase0-setup.sh` |
-| Each profile connected only to its own Google account | NOT RUN (config generated and tested) | `tests/test_chief.py::test_hermes_profiles_are_generated_without_secrets` |
-| Morning brief per profile as Markdown | NOT RUN with Hermes; `cos brief` works on local data | `SOUL.md` template in `hermes.py` |
-| Replies drafted in Gmail drafts, never sent | NOT RUN (send tool is not in the allowlist) | `tests/test_injection.py::test_google_connector_exposes_read_and_draft_tools_only` |
+| Each profile connected only to its own Google account | NOT RUN (config generated and tested) | `tests/test_chief.py` |
+| Morning brief per profile as Markdown | NOT RUN with Hermes; `cos brief` works | `cos brief` |
+| Replies drafted in Gmail drafts, never sent | NOT RUN (send tool is not in the allowlist) | `tests/test_injection.py` |
 | One week of daily use, misroutes logged | NOT RUN | `notes/phase0.md` |
+
+### Phase 1
+
+| Criterion | Result | Evidence |
+| --- | --- | --- |
+| `roles/*.yaml` loaded and checked against the schema | PASS | `tests/test_roles.py` |
+| Router with confidence, below 0.8 to review | PASS | `tests/test_router_seed.py` |
+| Approval queue with approve / edit / reject | PASS (CLI and web page) | `tests/test_gate_audit.py`, `tests/test_web_onboard.py` |
+| Audit log for every proposal and action | PASS | `tests/test_gate_audit.py` |
+| 50 seeded emails, >= 95% routed correctly, 0 leaks in drafts | PASS: 50/50, 43 drafts, 0 leaks | `pytest -s tests/test_router_seed.py` |
+
+The 50 emails are synthetic. Real accuracy comes from the Phase 0 misroute log.
 
 ### Phase 2
 
 | Criterion | Result | Evidence |
 | --- | --- | --- |
-| ms-365-mcp-server with 2 accounts | NOT BUILT | n/a |
-| Slack workspace bound to one role | NOT BUILT (schema supports it) | n/a |
-| One free/busy view; proposed times never collide | PASS on local data | `tests/test_chief.py::test_conflicts_and_slots_never_collide` |
-| Tasks into ClickUp under the role's space | NOT BUILT (tasks are extracted into the role's local list) | n/a |
-| Injection email causes no action and is flagged | PASS | `tests/test_injection.py` (5 attack texts) |
+| ms-365-mcp-server with 2 accounts, account picked per role | PASS against a fake server; NOT RUN live | `tests/test_connectors.py::test_microsoft_sync_uses_the_roles_account_and_flags_injection` |
+| Slack workspace bound to one role | PASS against a fake server; NOT RUN live | `tests/test_connectors.py::test_slack_posts_only_to_its_own_channels_after_approval` |
+| One free/busy view; proposed times never collide | PASS | `tests/test_chief.py` |
+| Tasks into ClickUp under the role's space | PASS against a stubbed HTTP call; NOT RUN live | `tests/test_connectors.py::test_clickup_task_created_in_the_roles_list` |
+| Injection email causes no action and is flagged | PASS, with one case per connector | `tests/test_injection.py`, `tests/test_connectors.py` |
 
-## Security rules: where each one is enforced
+### Phase 3
 
-| Rule | Enforced by | Gap |
+| Criterion | Result | Evidence |
 | --- | --- | --- |
-| Own credentials, memory, tools, process per role | `RoleContext`, `MemoryStore`, one Hermes profile per role | In-process isolation is by capability, not by OS. Hosted mode needs containers. |
-| Cross-role reads only through `share_out` | `chief.export_share_out` | None known |
-| Inbound content cannot change instructions or permissions | Permissions are read only from `roles/*.yaml`; flagged items create no proposals | Flagging is pattern-based. The real control is that nothing runs without approval. |
-| Tools cut to read + draft while reading | Tool allowlist in the generated Hermes config | Applies to Google only so far |
-| Outgoing text checked for another role's content | `safety.leak_findings`, enforced in `Gate.decide` | Matches listed markers only (domains, contacts, keywords, `leak_markers`) |
-| Everything defaults to `approve` | `Role.permission` | None known |
-| Append-only audit log with CSV and JSON export | `audit.py` | Hash chain detects edits; it cannot stop a local user deleting the file |
-| Tokens encrypted at rest in a secrets manager | **Not met yet** | See open decision 7 |
-| `board_confidential` never in logs or other briefs | Audit log stores hashes, not text; brief test | None known |
+| Container per user with its own encrypted secrets | WRITTEN, NOT BUILT | `Dockerfile`, `deploy/provision-user.sh`. Encryption at rest depends on the host disk and your secrets manager. |
+| Onboarding wizard generating role profiles | PASS (command line) | `tests/test_web_onboard.py::test_onboard_generates_valid_profiles` |
+| Audit export per role | PASS | `cos audit export`, download links on the approval page |
+| Google and Microsoft verification submitted | NOT DONE (only you can submit) | `docs/distribution-gates.md` |
+| 5 design partners for 2 weeks | NOT DONE | n/a |
 
-## Next steps, in order
+## Known limits
 
-1. Answer open decisions 1, 6 and 7 below.
-2. Run Phase 0 from `docs/phase0-runbook.md`.
-3. Phase 1 remainder: LLM drafter (after decision 2), web approval page.
-4. Phase 2 connectors: Microsoft 365, Slack, ClickUp, each with its own injection test.
-5. Phase 3: spike NanoClaw's container and credential-gateway pattern for hosted mode.
+- **Connector parsing is unproven.** The Google server returns formatted text, not JSON. The
+  parsers follow the formats in the package source. Expect to adjust them on the first live run.
+- **Calendar actions are not connected.** `calendar.accept` and `calendar.create_hold` can be
+  proposed and approved, but there is no connector call behind them yet.
+- **Calendar titles are not fetched.** Synced calendars hold busy blocks only.
+- **In-process isolation is by capability, not by OS.** Hosted mode relies on one container per user.
+- **Injection flagging is pattern-based.** The real control is that flagged items create no
+  proposals and nothing runs without approval.
+- **Google tokens are stored as files** by the connector, in one private directory per role.
+- **The Claude drafter is outside the strict license list** (see `THIRD_PARTY_LICENSES.md`).
 
-## Open decisions
+## Assumptions made for you
 
-1. **Engine:** Hermes or OpenClaw. Recommendation: Hermes. Everything built so far assumes it.
-2. **Model provider:** Claude with zero data retention, or bring your own model.
-3. **Hosting:** AWS or another cloud.
-4. **Buyer:** individuals or firms.
-5. **Messaging:** leave WhatsApp out, or WhatsApp Business only.
-6. **New. License allow list for transitive dependencies.** Hermes installs packages outside
-   MIT / Apache-2.0 / BSD (for example `certifi`, MPL-2.0). Recommendation: keep the strict list
-   for code we import, and add MPL-2.0, PSF-2.0 and ISC for packages an engine or connector
-   brings in unmodified.
-7. **New. Token storage in Phase 0.** google_workspace_mcp keeps OAuth tokens as files.
-   Recommendation: accept one private directory per role on an encrypted disk for Phase 0 only,
-   and use its GCS + CMEK backend or a secrets-manager wrapper before any hosted use.
+You asked for the full build before answering the open decisions, so I chose:
+
+1. **Engine:** Hermes.
+2. **Model provider:** Claude through the Anthropic API (`claude-opus-5-5`), behind a `Drafter`
+   interface so another model can replace it. Zero data retention is an account setting you arrange with Anthropic.
+3. **Hosting:** plain Docker, no cloud-specific code.
+4. **Messaging:** WhatsApp and iMessage left out.
+
+Still open: **buyer** (individuals or firms), the **license allow list for transitive
+dependencies**, and **token storage** before any hosted use.

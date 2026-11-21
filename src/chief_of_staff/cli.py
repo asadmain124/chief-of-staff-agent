@@ -1,34 +1,91 @@
-"""`cos` command line: validate, ingest, review, approvals, briefs, scheduling, audit, Hermes profiles."""
+"""`cos` command line."""
 from __future__ import annotations
 
 import argparse
 import getpass
 import json
 import sys
+import threading
+import time
+from datetime import date
 from pathlib import Path
+
+import yaml
 
 from .approvals import Gate, GateError, LocalOutboxExecutor
 from .audit import AuditLog
 from .chief import combined_brief, conflicts, export_share_out, propose_slots, role_brief
 from .hermes import write_profiles
-from .pipeline import Pipeline
+from .pipeline import Pipeline, TemplateDrafter
 from .roles import RoleConfigError, load_roles
 from .router import Item
+
+SETTINGS_DEFAULTS = {"delivery": "local", "drafter": "template", "model": "claude-opus-5-5", "sync_minutes": 15}
+SETTINGS_ALLOWED = {"delivery": ("local", "drafts", "send"), "drafter": ("template", "claude")}
+
+
+def load_settings(path: str | Path) -> dict:
+    """Non-secret settings. delivery: local (outbox file) | drafts (provider Drafts folder) | send."""
+    settings = dict(SETTINGS_DEFAULTS)
+    p = Path(path)
+    if p.is_file():
+        raw = yaml.safe_load(p.read_text()) or {}
+        unknown = set(raw) - set(SETTINGS_DEFAULTS)
+        if unknown:
+            raise RoleConfigError(f"{p}: unknown settings: {', '.join(sorted(unknown))}")
+        settings.update(raw)
+    for key, allowed in SETTINGS_ALLOWED.items():
+        if settings[key] not in allowed:
+            raise RoleConfigError(f"{p}: {key} must be one of {', '.join(allowed)}")
+    return settings
+
+
+def _executor(settings: dict):
+    if settings["delivery"] == "local":
+        return LocalOutboxExecutor()
+    from .sync import ConnectorExecutor
+    return ConnectorExecutor(settings["delivery"])
+
+
+def _drafter(settings: dict):
+    if settings["drafter"] == "claude":
+        from .drafter_claude import ClaudeDrafter
+        return ClaudeDrafter(settings["model"])
+    return TemplateDrafter()
 
 
 def _exports(pipe: Pipeline) -> list[dict]:
     return [export_share_out(pipe.ctx(r.id)) for r in pipe.registry]
 
 
+def _sync_all(pipe: Pipeline, day: str) -> None:
+    from .sync import sync_role
+    for rid in pipe.registry.ids():
+        stats = sync_role(pipe, rid, day)
+        errors = f", errors: {'; '.join(stats['errors'])}" if stats["errors"] else ""
+        print(f"{rid}: {stats['new']} new{errors}", flush=True)
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="cos", description="Role-segmented chief of staff: governance layer")
+    ap = argparse.ArgumentParser(prog="cos", description="Role-segmented chief of staff")
     ap.add_argument("--roles", default="roles", help="directory of role profiles")
     ap.add_argument("--data-dir", default="data", help="local state directory")
+    ap.add_argument("--settings", default="cos.yaml", help="non-secret settings file")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("validate", help="validate all role profiles")
+    p = sub.add_parser("onboard", help="generate role profiles from your accounts")
+    p.add_argument("accounts", nargs="+", metavar="ADDRESS:PROVIDER[:KIND]",
+                   help="e.g. me@acme.com:google  me@board.org:microsoft:board  me@gmail.com:google:personal")
+    p.add_argument("--name", default="", help="name for signatures")
+    p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("secret", help="store a secret in the OS keychain")
+    p.add_argument("op", choices=["set"])
+    p.add_argument("name")
     p = sub.add_parser("ingest", help="route a JSON file of inbound items")
     p.add_argument("file")
+    p = sub.add_parser("sync", help="pull new mail, chat and busy time from every connected account")
+    p.add_argument("--date", default=date.today().isoformat())
     p = sub.add_parser("review", help="list or resolve the review queue")
     p.add_argument("op", choices=["list", "keep"])
     p.add_argument("--role")
@@ -39,8 +96,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--id")
     p.add_argument("--body", help="replacement body for edit")
     p.add_argument("--override-leak", action="store_true")
+    p = sub.add_parser("web", help="approval page in your browser")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8765)
+    p = sub.add_parser("serve", help="approval page plus a sync loop (hosted mode)")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8765)
     p = sub.add_parser("brief", help="write morning briefs as Markdown")
-    p.add_argument("--date", required=True)
+    p.add_argument("--date", default=date.today().isoformat())
     p.add_argument("--role", help="one role; omit for every role plus the combined brief")
     p.add_argument("--out", default="briefs")
     p = sub.add_parser("schedule", help="conflicts and free slots across all calendars")
@@ -53,14 +116,48 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("hermes-profiles", help="generate one Hermes profile per role")
     p.add_argument("--out", default="build/hermes-profiles")
     p.add_argument("--only", nargs="*")
+    p.add_argument("--direct", action="store_true", help="Phase 0: connect the agent straight to Google, read + draft only")
+    p = sub.add_parser("mcp-serve", help="role-scoped tool server for the agent engine")
+    p.add_argument("--role", required=True)
     args = ap.parse_args(argv)
+
+    if args.cmd == "onboard":
+        from .onboard import write_roles
+        kinds = {"board": "board_confidential", "personal": "personal", "work": "internal"}
+        accounts = []
+        for spec in args.accounts:
+            parts = spec.split(":")
+            if len(parts) not in (2, 3) or parts[1] not in ("google", "microsoft") or (len(parts) == 3 and parts[2] not in kinds):
+                print(f"bad account '{spec}'; use ADDRESS:google|microsoft[:work|board|personal]", file=sys.stderr)
+                return 2
+            accounts.append((parts[0], parts[1], kinds[parts[2]] if len(parts) == 3 else None))
+        try:
+            for path in write_roles(accounts, Path(args.roles).resolve().parent, args.name, args.overwrite):
+                print(path)
+        except (ValueError, FileExistsError) as e:
+            print(e, file=sys.stderr)
+            return 1
+        return 0
+    if args.cmd == "secret":
+        from .secrets import set_secret
+        set_secret(args.name, getpass.getpass(f"value for {args.name}: "))
+        print(f"stored {args.name}")
+        return 0
 
     try:
         registry = load_roles(args.roles)
+        settings = load_settings(args.settings)
     except RoleConfigError as e:
         print(e, file=sys.stderr)
         return 2
-    pipe = Pipeline(registry, args.data_dir)
+
+    if args.cmd == "mcp-serve":
+        from .mcp_server import serve
+        registry.get(args.role)
+        serve(Pipeline(registry, args.data_dir), args.role)
+        return 0
+
+    pipe = Pipeline(registry, args.data_dir, _drafter(settings) if args.cmd in ("ingest", "sync", "serve") else None)
     user = getpass.getuser()
 
     if args.cmd == "validate":
@@ -71,6 +168,8 @@ def main(argv: list[str] | None = None) -> int:
             d = pipe.ingest(Item.from_dict(raw))
             counts["review" if d.needs_review else "routed"] += 1
         print(f"routed {counts['routed']}, sent to review {counts['review']}")
+    elif args.cmd == "sync":
+        _sync_all(pipe, args.date)
     elif args.cmd == "review":
         if args.op == "list":
             for r in registry:
@@ -87,7 +186,8 @@ def main(argv: list[str] | None = None) -> int:
                 for rid in roles:
                     for pr in Gate(pipe.ctx(rid), registry).list("pending"):
                         flags = f"  FLAGS: {','.join(pr['flags'])}" if pr["flags"] else ""
-                        print(f"[{rid}] {pr['id']}  {pr['action']}  {pr['payload'].get('subject', '')!r}{flags}")
+                        title = pr["payload"].get("subject", pr["payload"].get("title", ""))
+                        print(f"[{rid}] {pr['id']}  {pr['action']}  {title!r}{flags}")
                 return 0
             if not (args.role and args.id):
                 print("--role and --id are required", file=sys.stderr)
@@ -96,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.op == "show":
                 print(json.dumps(gate.get(args.id), indent=2))
             elif args.op == "execute":
-                print(gate.execute(args.id, LocalOutboxExecutor()))
+                print(gate.execute(args.id, _executor(settings)))
             else:
                 edited = None
                 if args.op == "edit":
@@ -106,6 +206,30 @@ def main(argv: list[str] | None = None) -> int:
         except GateError as e:
             print(e, file=sys.stderr)
             return 1
+    elif args.cmd in ("web", "serve"):
+        from .secrets import SecretNotFound, get_secret
+        from .web import make_server
+        token = None
+        if args.cmd == "serve":
+            try:
+                token = get_secret("web-token")
+            except SecretNotFound:
+                pass
+        server, token = make_server(pipe, user, _executor(settings), args.host, args.port, token)
+        print(f"Open: http://{args.host}:{args.port}/login?token={token}", flush=True)
+        if args.cmd == "serve":
+            def loop():
+                while True:
+                    try:
+                        _sync_all(pipe, date.today().isoformat())
+                    except Exception as e:
+                        print(f"sync failed: {type(e).__name__}", flush=True)
+                    time.sleep(int(settings["sync_minutes"]) * 60)
+            threading.Thread(target=loop, daemon=True).start()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
     elif args.cmd == "brief":
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)
@@ -129,7 +253,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if ok else 1
         sys.stdout.write(log.export(args.format))
     elif args.cmd == "hermes-profiles":
-        for d in write_profiles(registry, args.out, args.only):
+        for d in write_profiles(registry, args.out, args.only, direct=args.direct,
+                                roles_dir=Path(args.roles).resolve(), data_dir=Path(args.data_dir).resolve()):
             print(d)
     return 0
 
