@@ -28,9 +28,17 @@ Your browser opens on the Setup page. You never need to edit a file or type a co
 | 5 | A role → Edit, connect and add apps | Press "Check connection". Google opens a sign-in window; Microsoft shows a code to enter |
 | 6 | Same page | Set key people, keywords, what the assistant may do without asking, Slack, ClickUp, and other apps |
 
-On a role's page you can also connect any other app: give its start command and token, press
-"Find its tools", then choose for each tool whether it is not allowed, may read, or needs your approval.
-New apps start with every tool blocked.
+On a role's page you can also connect any other app. New apps start with every tool blocked;
+press "Find its tools" and choose for each one: not allowed, may read, or needs your approval.
+
+| Kind of app | What you enter | How you sign in |
+| --- | --- | --- |
+| Hosted by the vendor (Atlassian, Linear, HubSpot, Zoom, Todoist ...) | Its web address | Press "Sign in", then "Continue to sign in": you log in on the vendor's own page and are sent back |
+| Runs on your computer (GitHub, Notion, Airtable ...) | Its start command and a token | The token is stored in your keychain |
+
+Sign-in details: the app never sees your password; the token is kept in your keychain, separately
+for each role; it is only ever sent to the server it was issued for; and it renews itself.
+A few vendors need a client ID from their developer settings; there is a field for it.
 
 ## Bring your own model
 
@@ -61,4 +69,5 @@ Run `cos where` to print the exact folders. Set `COS_HOME` to use a different on
 
 - The automated tests and an app start-up check run on Mac, Windows and Linux machines in GitHub's CI on every push.
 - The installers themselves, the keychain on a real Mac or PC, and the live connectors have not been run by anyone yet.
+- Hosted-app sign-in is tested against a fake server that follows the MCP sign-in standard, and in a real browser, but not against any real vendor.
 - There is no signed, packaged `.app` or `.exe`. The launcher is a small script on your Desktop.

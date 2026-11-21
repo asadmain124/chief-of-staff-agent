@@ -39,6 +39,7 @@ nav a{padding:6px 12px;border-radius:6px;text-decoration:none;font-weight:600;co
 .good{color:var(--ok);font-weight:600}.bad{color:var(--no);font-weight:600}
 textarea,input,select{width:100%;font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
 textarea{min-height:150px;font:14px/1.5 ui-monospace,monospace}textarea.short{min-height:64px;font:inherit}
+a.cta{display:inline-block;font-weight:600;padding:8px 16px;border-radius:6px;background:var(--ok);color:#fff;text-decoration:none}
 pre.log{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;overflow-x:auto;font-size:.8rem;white-space:pre-wrap}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end}.row>div{flex:1 1 160px}
 button{font:inherit;font-weight:600;padding:8px 16px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
@@ -54,7 +55,7 @@ CONNECTOR_SECRETS = [("google-oauth-client-id", "Google OAuth client ID"), ("goo
 
 
 ROLE_ACTIONS = ("/setup/role", "/setup/role/remove", "/setup/app", "/setup/app/remove", "/setup/app/tools", "/setup/app/choose",
-                "/setup/check", "/setup/mslogin")
+                "/setup/app/signin", "/setup/check", "/setup/mslogin")
 
 
 def edit_key(payload: dict) -> str:
@@ -289,6 +290,20 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
             if url.path == "/login" and hmac.compare_digest(q.get("token", [""])[0], token):
                 return self._send(303, "", headers={"Location": "/",
                                                     "Set-Cookie": f"cos={token}; HttpOnly; SameSite=Strict; Path=/"})
+            if url.path == "/oauth/callback":
+                # Reached by a redirect from the provider, so the app's own cookie is not sent.
+                # The single-use `state` value issued when the sign-in started is the proof.
+                try:
+                    if q.get("error"):
+                        raise ValueError(f"The provider did not complete the sign-in ({q['error'][0][:60]}).")
+                    rid, app = setup_ui.complete_sign_in(state, q.get("state", [""])[0], q.get("code", [""])[0])
+                    note, link = f"Signed in to {app}.", f"/setup/role?id={quote(rid)}"
+                except (ValueError, McpError, SecretNotFound) as e:
+                    note, link = str(e), "/setup"
+                except Exception as e:
+                    note, link = f"Sign-in could not be saved ({type(e).__name__}).", "/setup"
+                return self._send(200, page("Sign-in", "/setup", f"<h1>{html.escape(note)}</h1>"
+                                            f"<p><a class=cta href='{link}'>Return to the app →</a></p>"))
             if not self._authed():
                 return self._send(403, "Forbidden. Open the link the app printed when it started.", "text/plain")
             m = q.get("m", [""])[0]
@@ -411,6 +426,8 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
                             msg = setup_ui.save_app(state, rid, form)
                         elif self.path == "/setup/app/remove":
                             msg = setup_ui.remove_app(state, rid, form.get("app", ""))
+                        elif self.path == "/setup/app/signin":
+                            msg = setup_ui.start_sign_in(state, rid, form.get("app", ""))
                         elif self.path == "/setup/app/tools":
                             msg = setup_ui.discover_tools(state, rid, form.get("app", ""))
                         elif self.path == "/setup/app/choose":
@@ -436,4 +453,6 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
                 msg = str(e) or type(e).__name__
             self._back(back, msg)
 
-    return LocalServer((host, port), Handler), token
+    server = LocalServer((host, port), Handler)
+    state.base_url = f"http://127.0.0.1:{server.server_address[1]}"   # where a provider sends the browser back after sign-in
+    return server, token

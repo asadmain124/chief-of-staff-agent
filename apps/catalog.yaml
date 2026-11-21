@@ -47,5 +47,23 @@ apps:
     transport: stdio
     read_only_option: "TELEGRAM_EXPOSED_TOOLS=read-only, chat allow and block lists"
     summary: Telegram through a user session. Check this against the unofficial-client rule before use.
-# Hosted only, license not confirmed as open source: Linear (has a read-only endpoint), HubSpot, Zoom, Asana.
-# They work through a local bridge process, one per role, but need your decision first.
+
+# Hosted servers. These are services run by the vendor, not code we install. Connect one on a
+# role's page with its web address and "Sign in". Addresses marked "from vendor docs" were read
+# in a research pass on 2026-11-21; confirm the current address in the vendor's documentation.
+hosted:
+  - name: atlassian
+    address: https://mcp.atlassian.com/v2/mcp   # from vendor docs
+    summary: Jira and Confluence, run by Atlassian. An admin sets which permission groups are allowed.
+  - name: todoist
+    address: https://ai.todoist.net/mcp          # from vendor docs
+    summary: Todoist tasks, run by Doist.
+  - name: linear
+    address: see https://linear.app/docs/mcp
+    summary: Issues and projects. The docs describe a read-only endpoint as well.
+  - name: hubspot
+    address: see https://developers.hubspot.com/mcp
+    summary: CRM records. Access is set by the scopes of your HubSpot app.
+  - name: zoom
+    address: see https://developers.zoom.us/docs/mcp/
+    summary: Meetings, recordings and transcripts.

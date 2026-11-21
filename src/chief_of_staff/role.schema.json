@@ -287,7 +287,6 @@
         "additionalProperties": false,
         "required": [
           "name",
-          "command",
           "read_tools"
         ],
         "properties": {
@@ -327,8 +326,29 @@
             "items": {
               "type": "string"
             }
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^(https://|http://(127\\.0\\.0\\.1|localhost)[:/])",
+            "description": "Address of a hosted MCP server. You sign in to it in your browser."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Only for providers that do not register apps automatically."
           }
-        }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "command"
+            ]
+          },
+          {
+            "required": [
+              "url"
+            ]
+          }
+        ]
       }
     }
   },

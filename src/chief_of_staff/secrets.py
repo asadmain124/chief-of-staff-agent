@@ -63,4 +63,4 @@ def set_secret(name: str, value: str) -> None:
         subprocess.run(["secret-tool", "store", "--label", f"{SERVICE} {name}", "service", SERVICE, "account", name],
                        input=value, text=True, check=True)
     else:
-        raise SecretNotFound("no OS keychain available; in hosted mode mount the secret as a file instead")
+        raise SecretNotFound("This computer has no keychain the app can use. On Linux, install 'secret-tool' (libsecret) and try again.")

@@ -317,8 +317,11 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{'listed  ' if t in allowed else 'blocked '} {t}")
         else:
             catalog = Path(args.roles).resolve().parent / "apps" / "catalog.yaml"
-            for entry in yaml.safe_load(catalog.read_text(encoding="utf-8"))["apps"]:
+            data = yaml.safe_load(catalog.read_text(encoding="utf-8"))
+            for entry in data["apps"]:
                 print(f"{entry['name']:12} {entry['license']:12} {entry['summary']}")
+            for entry in data.get("hosted", []):
+                print(f"{entry['name']:12} {'hosted':12} {entry['summary']}  [{entry['address']}]")
     elif args.cmd == "schedule":
         exports = _exports(pipe)
         day = [{**e, "busy": [b for b in e["busy"] if b["start"].startswith(args.date)]} for e in exports]

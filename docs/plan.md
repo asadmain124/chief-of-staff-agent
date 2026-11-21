@@ -12,7 +12,7 @@ Setup and testing: `docs/setup.md`.
 | 2 Multi-provider and calendar | **Built against fake servers, never run against a live account** | First live run of each connector; calendar accept and hold actions |
 | 3 Hosted beta | **Files written, image never built** | Build and run the container; OAuth verification paperwork; design partners |
 
-"Tests pass" means 75 automated tests, run on Linux, macOS and Windows in CI. No test touches a real Google, Microsoft, Slack, ClickUp
+"Tests pass" means 86 automated tests, run on Linux, macOS and Windows in CI. No test touches a real Google, Microsoft, Slack, ClickUp
 or Anthropic account, and the container image has not been built (no Docker daemon here).
 
 ## How it fits together
@@ -50,6 +50,8 @@ Hermes profile (1 per role) -> `cos mcp-serve --role X` -> that role's inbox and
 | `secrets.py` | Keychain or mounted secret files; never config |
 | `app.py`, `web.py` | The local app: Today, Approvals and Setup pages |
 | `llm.py`, `settings.py` | Bring-your-own model providers; non-secret settings |
+| `remote_mcp.py` | Hosted MCP servers over HTTPS with browser sign-in (OAuth, PKCE), tokens per role in the keychain |
+| `setup_ui.py` | Role editor, app connection and sign-in screens |
 | `paths.py` | Per-user app folder on macOS, Windows and Linux |
 | `triage.py` | Category, priority, invite detection, quote stripping |
 | `apps.py` | Any other MCP app bound to a role, with read and write tool lists |

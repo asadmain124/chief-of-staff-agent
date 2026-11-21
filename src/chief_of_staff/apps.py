@@ -25,7 +25,10 @@ class RoleApps:
         self._apps = {a["name"]: a for a in role.raw.get("apps", [])}
         self._launch = launcher or self._default_launcher
 
-    def _default_launcher(self, app: dict) -> McpClient:
+    def _default_launcher(self, app: dict):
+        if app.get("url"):   # hosted server: signed in through the browser, token from the keychain
+            from .remote_mcp import RemoteMcpClient, TokenStore
+            return RemoteMcpClient(app["url"], TokenStore(self.role_id, app["name"]))
         env = dict(app.get("env", {}))
         env.update({var: get_secret(name) for var, name in app.get("secrets", {}).items()})
         return McpClient(app["command"], env)

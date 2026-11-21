@@ -7,6 +7,7 @@ import re
 import shlex
 import subprocess
 import threading
+import time
 
 import yaml
 
@@ -15,6 +16,7 @@ from .apps import RoleApps
 from .audit import AuditLog
 from .connectors import MS365_MCP
 from .mcp_client import McpError, resolve_command
+from .remote_mcp import NeedsSignIn, RemoteMcpClient, TokenStore, begin_sign_in, check_url, finish_sign_in
 from .roles import PERMISSION_KEYS
 from .secrets import SecretNotFound, has_secret, set_secret
 
@@ -123,11 +125,19 @@ def save_app(state: AppState, role_id: str, form: dict) -> str:
     name = form.get("app_name", "").strip().lower()
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,30}", name):
         raise ValueError("Give the app a short name using letters, digits or dashes.")
-    command = shlex.split(form.get("app_command", ""), posix=os.name != "nt")
-    if os.name == "nt":   # non-POSIX splitting keeps the quotes around paths with spaces
-        command = [c[1:-1] if len(c) > 1 and c[0] == c[-1] == '"' else c for c in command]
-    if not command:
-        raise ValueError("Enter the command that starts the app's server.")
+    url = form.get("app_url", "").strip()
+    command: list[str] = []
+    if url:
+        try:
+            check_url(url)
+        except McpError:
+            raise ValueError("The address must start with https://") from None
+    else:
+        command = shlex.split(form.get("app_command", ""), posix=os.name != "nt")
+        if os.name == "nt":   # non-POSIX splitting keeps the quotes around paths with spaces
+            command = [c[1:-1] if len(c) > 1 and c[0] == c[-1] == '"' else c for c in command]
+        if not command:
+            raise ValueError("Enter the app's web address, or the command that starts its server.")
     env_var = form.get("app_env", "").strip()
     if env_var and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", env_var):
         raise ValueError("The setting name for the token should look like GITHUB_TOKEN.")
@@ -136,16 +146,57 @@ def save_app(state: AppState, role_id: str, form: dict) -> str:
     def change(raw: dict) -> None:
         apps = [a for a in raw.get("apps", []) if a["name"] != name]
         previous = next((a for a in raw.get("apps", []) if a["name"] == name), {})
-        entry = {"name": name, "command": command, "read_tools": previous.get("read_tools", []),
-                 "write_tools": previous.get("write_tools", [])}
-        if env_var:
-            entry["secrets"] = {env_var: secret}
+        entry = {"name": name, "read_tools": previous.get("read_tools", []), "write_tools": previous.get("write_tools", [])}
+        if url:
+            entry["url"] = url
+            if form.get("app_client_id", "").strip():
+                entry["client_id"] = form["app_client_id"].strip()
+        else:
+            entry["command"] = command
+            if env_var:
+                entry["secrets"] = {env_var: secret}
         raw["apps"] = apps + [entry]
 
     _save(state, role_id, change)
     if form.get("app_token"):
         set_secret(secret, form["app_token"])
+    if url:
+        return f"App '{name}' saved. Now press 'Sign in'."
     return f"App '{name}' saved. Now press 'Find its tools' and choose what it may do."
+
+
+def _app(state: AppState, role_id: str, name: str) -> dict:
+    app = next((a for a in state.pipe.registry.get(role_id).raw.get("apps", []) if a["name"] == name), None)
+    if app is None:
+        raise ValueError("unknown app")
+    return app
+
+
+def start_sign_in(state: AppState, role_id: str, name: str) -> str:
+    """Prepares a browser sign-in for a hosted app. The page then shows a link to the provider."""
+    app = _app(state, role_id, name)
+    if not app.get("url"):
+        raise ValueError("this app runs on your computer and uses a token, not a sign-in")
+    challenge = ""
+    try:
+        with RemoteMcpClient(app["url"]):      # no token: either it works without one, or it tells us where to sign in
+            return "This app works without signing in. Press 'Find its tools'."
+    except NeedsSignIn as e:
+        challenge = e.www_authenticate
+    auth_url, pending = begin_sign_in(app["url"], f"{state.base_url}/oauth/callback", app.get("client_id", ""), challenge)
+    for old in [k for k, v in state.oauth.items() if time.time() - v["started"] > 900 or (v["role"], v["app"]) == (role_id, name)]:
+        del state.oauth[old]
+    state.oauth[pending["state"]] = {**pending, "role": role_id, "app": name, "auth_url": auth_url}
+    return "Ready. Use the 'Continue to sign in' link under the app."
+
+
+def complete_sign_in(state: AppState, state_param: str, code: str) -> tuple[str, str]:
+    """Called by the browser callback. The one-time `state` value is what proves the callback is ours."""
+    pending = state.oauth.pop(state_param, None)
+    if pending is None or time.time() - pending["started"] > 900:
+        raise ValueError("This sign-in link is no longer valid. Start again from the role's page.")
+    TokenStore(pending["role"], pending["app"]).save(finish_sign_in(pending, code))
+    return pending["role"], pending["app"]
 
 
 def remove_app(state: AppState, role_id: str, name: str) -> str:
@@ -310,10 +361,20 @@ def render_role(state: AppState, role_id: str, csrf: str) -> str:
     for app in raw.get("apps", []):
         name = app["name"]
         ah = hidden + f"<input type=hidden name=app value='{e(name)}'>"
-        out.append(f"<div class=card><strong>{e(name)}</strong><div class=meta>{e(' '.join(app['command']))} · "
+        hosted = bool(app.get("url"))
+        where = app["url"] if hosted else " ".join(app["command"])
+        signed = hosted and TokenStore(role_id, name).signed_in()
+        status = (" · <span class=good>signed in</span>" if signed else " · <span class=bad>not signed in</span>") if hosted else ""
+        sign = f"<form method=post action=/setup/app/signin>{ah}<button class=ok>{'Sign in again' if signed else 'Sign in'}</button></form>" if hosted else ""
+        out.append(f"<div class=card><strong>{e(name)}</strong><div class=meta>{e(where)}{status} · "
                    f"{len(app['read_tools'])} tools may read · {len(app.get('write_tools', []))} need approval</div>"
-                   f"<div class=row><form method=post action=/setup/app/tools>{ah}<button>Find its tools</button></form>"
+                   f"<div class=row>{sign}<form method=post action=/setup/app/tools>{ah}<button>Find its tools</button></form>"
                    f"<form method=post action=/setup/app/remove>{ah}<button class=no>Remove</button></form></div>")
+        waiting = next((v for v in state.oauth.values() if (v["role"], v["app"]) == (role_id, name)), None)
+        if waiting:
+            host = e(waiting["auth_url"].split("/")[2])
+            out.append(f"<p><a class=cta href='{e(waiting['auth_url'])}' rel=noreferrer>Continue to sign in at {host} →</a></p>"
+                       "<p class=meta>You will sign in on the provider's own page. This app never sees your password.</p>")
         tools = state.app_tools.get((role_id, name))
         if tools:
             out.append(f"<form method=post action=/setup/app/choose>{ah}")
@@ -324,6 +385,9 @@ def render_role(state: AppState, role_id: str, csrf: str) -> str:
         out.append("</div>")
     out.append(f"<form method=post action=/setup/app class=card>{hidden}<strong>Connect another app</strong>"
                + _field("app_name", "Short name", "", "For example: github, notion, jira")
+               + _field("app_url", "Web address of its server (hosted apps)", "", "Starts with https://. You will sign in on the provider's page. Leave empty for an app that runs on this computer.")
+               + _field("app_client_id", "Client ID (only if the provider gave you one)", "")
+               + "<p class=meta><strong>Or</strong>, for an app that runs on this computer:</p>"
                + _field("app_command", "Command that starts its server", "", "Copy it from the app's own instructions and include a version number.")
                + _field("app_env", "Name of the setting that holds its token", "", "For example GITHUB_PERSONAL_ACCESS_TOKEN. Leave empty if it needs none.")
                + _field("app_token", "The token", "", "Stored in your keychain.", "password")
