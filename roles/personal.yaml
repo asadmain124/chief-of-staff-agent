@@ -1,0 +1,27 @@
+# Example profile. Never shown in work briefs; only free/busy is shared for conflict checks.
+id: personal
+display_name: "Personal"
+accounts:
+  email:    [{provider: google, address: alex.rivera@homemail.example}]
+  calendar: [{provider: google, id: alex.rivera@homemail.example}]
+match:
+  domains: []
+  contacts: [sam.rivera@familymail.example, coach@riverside-soccer.example]
+  keywords: []
+persona:
+  title: ""
+  voice: "casual, friendly"
+  signature_file: signatures/personal.txt
+priorities: [family, health]
+tasks: {provider: local}
+memory_namespace: personal
+permissions:
+  email.send: approve
+  calendar.accept: approve
+  calendar.create_hold: approve
+share_out:
+  calendar: free_busy
+  tasks: none
+  in_combined_brief: false
+leak_markers: ["Riverside Soccer"]
+confidentiality: personal

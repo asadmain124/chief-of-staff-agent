@@ -1,0 +1,28 @@
+# Example profile. Replace the addresses with your own before connecting accounts.
+id: company-ceo
+display_name: "CEO, Acme AI"
+accounts:
+  email:    [{provider: google, address: alex@acme-ai.example}]
+  calendar: [{provider: google, id: alex@acme-ai.example}]
+  chat:     [{provider: slack, workspace: acme-ai}]
+match:
+  domains: [acme-ai.example]
+  contacts: [dana@northstar-vc.example]
+  keywords: [Acme Copilot, Series A]
+persona:
+  title: "CEO and Founder"
+  voice: "direct, concise, warm"
+  signature_file: signatures/company-ceo.txt
+priorities: [investors, customers, hiring]
+tasks: {provider: clickup, space: "Acme AI"}
+memory_namespace: company-ceo
+permissions:
+  email.send: approve
+  calendar.accept: approve
+  calendar.create_hold: auto
+  chat.post: approve
+share_out:
+  calendar: free_busy
+  tasks: titles_only
+leak_markers: ["Acme AI", "DOC-ACME-"]
+confidentiality: internal

@@ -1,0 +1,44 @@
+# Third-party licenses
+
+Allow list: MIT, Apache-2.0, BSD. `scripts/check_licenses.py` fails CI when an installed
+dependency is outside the allow list, on the blocked list, or missing from this file.
+
+## Python packages installed with this repo
+
+Licenses read from each package's own metadata on 2026-11-21.
+
+| Package | Version | License | Used for |
+| --- | --- | --- | --- |
+| pyyaml | 6.0.3 | MIT | Reading role profiles |
+| jsonschema | 4.26.0 | MIT | Validating role profiles |
+| attrs | 26.1.0 | MIT | jsonschema dependency |
+| referencing | 0.37.0 | MIT | jsonschema dependency |
+| rpds-py | 2026.6.3 | MIT | jsonschema dependency |
+| jsonschema-specifications | 2025.9.1 | MIT | jsonschema dependency |
+| pytest | 9.1.1 | MIT | Tests (dev only) |
+| iniconfig | 2.3.0 | MIT | pytest dependency (dev only) |
+| packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | pytest dependency; license checker (dev only) |
+| pluggy | 1.6.0 | MIT | pytest dependency (dev only) |
+| pygments | 2.21.0 | BSD-2-Clause | pytest dependency (dev only) |
+
+## Tools run beside this repo (not imported, not vendored)
+
+| Tool | Pinned version | License | Checked from | Used for |
+| --- | --- | --- | --- | --- |
+| hermes-agent | 0.19.0 | MIT | PyPI wheel metadata (`License-Expression: MIT`) | Agent engine, one profile per role |
+| workspace-mcp (google_workspace_mcp) | 2.6.0 | MIT | PyPI wheel metadata (`License-Expression: MIT`) | Gmail and Calendar connector, one instance per account |
+
+Not yet used; to be recorded here with a pinned version when Phase 2 adds them:
+ms-365-mcp-server (MIT), slack-mcp-server (MIT), mem0 (Apache-2.0).
+
+## Known gap
+
+Hermes Agent's own dependency tree has about 120 direct requirements, and it includes packages
+outside the allow list (for example `certifi`, MPL-2.0). They are not imported by this repo, but
+they are installed on any machine that runs the engine. See open decision 6 in `docs/plan.md`.
+
+## Blocked
+
+inbox-zero (AGPL + commercial restriction), Nango (Elastic License 2.0), mautrix bridges (AGPL-3.0),
+whatsapp-mcp and other unofficial WhatsApp clients, any skill from ClawHub or another public skill
+marketplace, OpenWork `ee/` directory (source-available).
