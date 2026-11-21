@@ -45,7 +45,7 @@ def get_secret(name: str) -> str:
         r = subprocess.run(["secret-tool", "lookup", "service", SERVICE, "account", name], capture_output=True, text=True)
         if r.returncode == 0 and r.stdout.strip():
             return r.stdout.strip()
-    raise SecretNotFound(f"secret '{name}' not found; store it with: cos secret set {name}")
+    raise SecretNotFound(f"'{name}' has not been saved yet. Add it on the Setup page.")
 
 
 def has_secret(name: str) -> bool:

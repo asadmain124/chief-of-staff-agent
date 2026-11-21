@@ -24,6 +24,8 @@ class AppState:
         self._fixed_executor = executor
         self.lock = threading.Lock()          # one sync or setup change at a time
         self.last_sync: dict = {}
+        self.app_tools: dict = {}             # (role, app) -> tool names found by "Find its tools"
+        self.jobs: dict = {}                  # role -> output of a running sign-in
         self.problem = ""
         self.pipe: Pipeline | None = None
         self.settings = dict(DEFAULTS)
@@ -36,6 +38,7 @@ class AppState:
         self.roles_dir = self.settings_path = None
         self.data_dir, self.approver, self._fixed_executor = pipe.data_dir, approver, executor
         self.lock, self.last_sync, self.problem, self.pipe, self.settings = threading.Lock(), {}, "", pipe, dict(DEFAULTS)
+        self.app_tools, self.jobs = {}, {}
         return self
 
     @property

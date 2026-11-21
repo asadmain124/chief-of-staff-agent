@@ -15,14 +15,22 @@ it listens only on this machine, and your keys go into your system keychain.
 On a Mac, the first double-click may be blocked: right-click the file, choose Open, then Open.
 The app needs Python 3.13, which `uv` downloads for you.
 
-## First run
+## First run: everything is set up in the app
 
-Your browser opens on the Setup page.
+Your browser opens on the Setup page. You never need to edit a file or type a command.
 
-1. **Add an account** for each role: the address, Google or Microsoft, and whether it is work, a board seat, or personal.
-2. **Choose your AI model** and paste your own API key. See the table below.
-3. **Choose what approval does.** Start with "Keep it in a local outbox only".
-4. **Connections** shows whether `uvx` (for Google) and `npx` (for Microsoft 365 and Slack) are installed.
+| Step | Where | What you do |
+| --- | --- | --- |
+| 1 | Setup → Your roles and accounts | Add each account: address, Google or Microsoft, and work, board seat or personal |
+| 2 | Setup → Your AI model | Pick a provider, paste your own API key, press "Save and test" |
+| 3 | Setup → What happens when you approve | Start with "Keep it in a local outbox only" |
+| 4 | Setup → Connections | Paste the Google OAuth client ID and secret (once, for all Google accounts) |
+| 5 | A role → Edit, connect and add apps | Press "Check connection". Google opens a sign-in window; Microsoft shows a code to enter |
+| 6 | Same page | Set key people, keywords, what the assistant may do without asking, Slack, ClickUp, and other apps |
+
+On a role's page you can also connect any other app: give its start command and token, press
+"Find its tools", then choose for each tool whether it is not allowed, may read, or needs your approval.
+New apps start with every tool blocked.
 
 ## Bring your own model
 
@@ -39,12 +47,6 @@ Your browser opens on the Setup page.
 - "Save and test" sends one harmless message to check the key, address and model name.
 - Board-confidential roles are not sent to an outside provider unless you tick the box. A local model is always allowed.
 - The model has no tools. An email can only produce draft text, which still waits for your approval.
-
-## Add your own capabilities
-
-Any app with an MCP server can be bound to a role: open the role's file in the `roles` folder
-and add it under `apps:` with the tools the agent may read and the tools that need your approval.
-`cos apps catalog` lists vetted servers; `docs/setup.md` has the format.
 
 ## Where your files are
 

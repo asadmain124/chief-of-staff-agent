@@ -21,7 +21,10 @@ from .chief import combined_brief, export_share_out, role_brief
 from .llm import PROVIDERS, DraftError, key_name, test_drafter
 from .onboard import write_roles
 from .pipeline import TemplateDrafter
+from .mcp_client import McpError
+from .meetings import add_meeting
 from .secrets import SecretNotFound, has_secret, set_secret
+from . import setup_ui
 
 CSS = """
 :root{--bg:#f6f5f1;--card:#fff;--ink:#1c1b19;--muted:#6b6862;--line:#dcd9d1;--ok:#1f6f4a;--no:#9b2c2c;--warn:#8a5a00;--warnbg:#fdf3d7}
@@ -35,7 +38,8 @@ nav a{padding:6px 12px;border-radius:6px;text-decoration:none;font-weight:600;co
 .flag{background:var(--warnbg);color:var(--warn);border-radius:4px;padding:2px 8px;font-size:.8rem;font-weight:600;margin-right:6px}
 .good{color:var(--ok);font-weight:600}.bad{color:var(--no);font-weight:600}
 textarea,input,select{width:100%;font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
-textarea{min-height:150px;font:14px/1.5 ui-monospace,monospace}
+textarea{min-height:150px;font:14px/1.5 ui-monospace,monospace}textarea.short{min-height:64px;font:inherit}
+pre.log{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;overflow-x:auto;font-size:.8rem;white-space:pre-wrap}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end}.row>div{flex:1 1 160px}
 button{font:inherit;font-weight:600;padding:8px 16px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
 button.ok{background:var(--ok);color:#fff;border-color:var(--ok)}button.no{color:var(--no)}
@@ -47,6 +51,10 @@ label.check{display:flex;gap:8px;align-items:center;color:var(--ink)}label.check
 EDIT_LABELS = {"body": "Draft (edit before approving if needed)", "text": "Message (edit before approving if needed)",
                "response": "Response: accepted, tentative or declined"}
 CONNECTOR_SECRETS = [("google-oauth-client-id", "Google OAuth client ID"), ("google-oauth-client-secret", "Google OAuth client secret")]
+
+
+ROLE_ACTIONS = ("/setup/role", "/setup/role/remove", "/setup/app", "/setup/app/remove", "/setup/app/tools", "/setup/app/choose",
+                "/setup/check", "/setup/mslogin")
 
 
 def edit_key(payload: dict) -> str:
@@ -107,6 +115,12 @@ def render_today(state: AppState, csrf: str) -> str:
     out.append("<div class=card>" + md_to_html(combined_brief(exports, {r.id: r.display_name for r in pipe.registry}, day)) + "</div>")
     for role in pipe.registry:
         out.append("<div class=card>" + md_to_html(role_brief(pipe.ctx(role.id), day, pipe.waiting_on(role.id))) + "</div>")
+    roles = "".join(f"<option value='{html.escape(r.id)}'>{html.escape(r.display_name)}</option>" for r in pipe.registry)
+    out.append(f"<h2>Add meeting notes</h2><form method=post action=/notes class=card><input type=hidden name=csrf value='{csrf}'>"
+               f"<label for=nr>Role</label><select id=nr name=role>{roles}</select>"
+               "<label for=nt>Meeting title</label><input id=nt name=title required>"
+               "<label for=nx>Notes or transcript</label><textarea id=nx name=text required></textarea>"
+               "<div class=row><button class=ok>Turn into tasks</button></div></form>")
     return "".join(out)
 
 
@@ -166,7 +180,9 @@ def render_setup(state: AppState, csrf: str) -> str:
     if state.pipe is not None:
         for r in state.pipe.registry:
             accounts = ", ".join(r.email_addresses) or "no email account"
-            out.append(f"<div class=card><strong>{e(r.display_name)}</strong><div class=meta>{e(r.id)} · {e(accounts)} · {e(r.confidentiality)}</div></div>")
+            out.append(f"<div class=card><strong>{e(r.display_name)}</strong><div class=meta>{e(accounts)} · "
+                       f"{e(setup_ui.CONFIDENTIALITY[r.confidentiality])}</div><div class=row>"
+                       f"<a href='/setup/role?id={e(r.id)}'><button type=button>Edit, connect and add apps</button></a></div></div>")
     else:
         out.append("<p class=meta>No roles yet. Add your first account below.</p>")
     out.append(f"<form method=post action=/setup/account class=card>{hidden}<strong>Add an account</strong><div class=row>"
@@ -177,7 +193,7 @@ def render_setup(state: AppState, csrf: str) -> str:
                "<option value=board>A board seat (confidential)</option><option value=personal>Personal</option></select></div>"
                "<div><label for=nm>Your name (for the signature)</label><input id=nm name=name></div></div>"
                "<div class=row><button class=ok>Add account</button></div>"
-               f"<p class=meta>Creates a role profile in {e(str(state.roles_dir))}. Edit that file to add key contacts, keywords, Slack channels or other apps.</p></form>")
+               "<p class=meta>After adding it, press Edit to set key people, permissions, Slack and other apps.</p></form>")
 
     out.append("<h2>2. Your AI model</h2>")
     options = "".join(f"<option value='{k}'{' selected' if s['llm_provider'] == k else ''}>{e(v['label'])}</option>"
@@ -204,23 +220,19 @@ def render_setup(state: AppState, csrf: str) -> str:
               "send": "Send it"}
     opts = "".join(f"<option value='{k}'{' selected' if s['delivery'] == k else ''}>{e(v)}</option>" for k, v in labels.items())
     out.append(f"<form method=post action=/setup/delivery class=card>{hidden}<label for=dl>Approved replies</label>"
-               f"<select id=dl name=delivery>{opts}</select><div class=row><button class=ok>Save</button></div></form>")
+               f"<select id=dl name=delivery>{opts}</select>"
+               f"<label for=sm>Check for new mail every this many minutes</label><input id=sm name=sync_minutes type=number min=1 max=1440 value='{int(s['sync_minutes'])}'>"
+               "<div class=row><button class=ok>Save</button></div></form>")
 
     out.append("<h2>4. Connections</h2><div class=card>")
     for req in state.requirements():
         mark = "<span class=good>found</span>" if req["found"] else "<span class=bad>not installed</span>"
         out.append(f"<div><strong>{e(req['tool'])}</strong> {mark} <span class=meta>· needed for {e(req['needed_for'])}</span></div>")
     out.append("</div>")
-    names = list(CONNECTOR_SECRETS)
-    if state.pipe is not None:
-        for r in state.pipe.registry:
-            if any(c["provider"] == "slack" for c in r.raw["accounts"].get("chat", [])):
-                names.append((f"slack-token-{r.id}", f"Slack token for {r.display_name}"))
-            if r.raw.get("tasks", {}).get("provider") == "clickup":
-                names.append((f"clickup-token-{r.id}", f"ClickUp token for {r.display_name}"))
-            for app in r.raw.get("apps", []):
-                names += [(secret, f"{app['name']} ({r.display_name})") for secret in app.get("secrets", {}).values()]
-    for name, label in dict(names).items():
+    out.append("<p class=meta>Google accounts need one OAuth client of type “Desktop app” from Google Cloud Console, "
+               "with the Gmail and Calendar APIs switched on. Paste its ID and secret here once; it serves all your Google accounts. "
+               "Slack, ClickUp and other app tokens are entered on each role's Edit page.</p>")
+    for name, label in CONNECTOR_SECRETS:
         mark = "<span class=good>saved</span>" if has_secret(name) else "<span class=bad>missing</span>"
         out.append(f"<form method=post action=/setup/secret class=card>{hidden}<input type=hidden name=name value='{e(name)}'>"
                    f"<label for='s-{e(name)}'>{e(label)} · {mark}</label><div class=row><div>"
@@ -269,7 +281,7 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
             self.wfile.write(data)
 
         def _back(self, where: str, msg: str = ""):
-            self._send(303, "", headers={"Location": where + ("?m=" + quote(msg) if msg else "")})
+            self._send(303, "", headers={"Location": where + (("&" if "?" in where else "?") + "m=" + quote(msg) if msg else "")})
 
         def do_GET(self):
             url = urlparse(self.path)
@@ -284,6 +296,11 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
                 return self._send(200, page("Setup", "/setup", render_setup(state, csrf), pending_count(state), m))
             if state.pipe is None:
                 return self._back("/setup")
+            if url.path == "/setup/role" and state.roles_dir is not None:
+                rid = q.get("id", [""])[0]
+                if rid not in state.pipe.registry.ids():
+                    return self._back("/setup", "That role no longer exists.")
+                return self._send(200, page("Edit role", "/setup", setup_ui.render_role(state, rid, csrf), pending_count(state), m))
             if url.path == "/":
                 return self._send(200, page("Today", "/", render_today(state, csrf), pending_count(state), m))
             if url.path == "/approvals":
@@ -315,6 +332,10 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
             pipe, role = state.pipe, form.get("role", "")
             if role not in pipe.registry.ids():
                 return self._send(404, "unknown role", "text/plain")
+            if self.path == "/notes":
+                mtg = add_meeting(pipe.ctx(role), form.get("title", "Meeting")[:120], date.today().isoformat(), form.get("text", ""))
+                note = " It was flagged as suspicious, so no tasks were created." if mtg["flags"] else ""
+                return self._back("/", f"Found {len(mtg['actions'])} action items and {len(mtg['decisions'])} decisions.{note}")
             msg = ""
             try:
                 if self.path == "/review":
@@ -344,6 +365,9 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
             self._back("/approvals", msg)
 
         def _setup(self, form: dict):
+            back = "/setup"
+            if self.path in ROLE_ACTIONS and re.fullmatch(r"[a-z0-9-]+", form.get("role", "")):
+                back = f"/setup/role?id={form['role']}"
             try:
                 with state.lock:
                     if self.path == "/setup/account":
@@ -369,8 +393,32 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
                             reply = test_drafter(state.settings, next(iter(state.pipe.registry)), TemplateDrafter())
                             msg = "The model answered: " + reply[:160]
                     elif self.path == "/setup/delivery":
-                        state.update_settings({"delivery": form.get("delivery", "")})
+                        changes = {"delivery": form.get("delivery", "")}
+                        if form.get("sync_minutes", "").isdigit() and 1 <= int(form["sync_minutes"]) <= 1440:
+                            changes["sync_minutes"] = int(form["sync_minutes"])
+                        state.update_settings(changes)
                         msg = "Saved."
+                    elif self.path in ROLE_ACTIONS:
+                        rid = form.get("role", "")
+                        if state.pipe is None or rid not in state.pipe.registry.ids():
+                            raise ValueError("unknown role")
+                        back = f"/setup/role?id={rid}"
+                        if self.path == "/setup/role":
+                            msg = setup_ui.save_role(state, rid, form)
+                        elif self.path == "/setup/role/remove":
+                            msg, back = setup_ui.remove_role(state, rid, form.get("confirm") == "1"), "/setup"
+                        elif self.path == "/setup/app":
+                            msg = setup_ui.save_app(state, rid, form)
+                        elif self.path == "/setup/app/remove":
+                            msg = setup_ui.remove_app(state, rid, form.get("app", ""))
+                        elif self.path == "/setup/app/tools":
+                            msg = setup_ui.discover_tools(state, rid, form.get("app", ""))
+                        elif self.path == "/setup/app/choose":
+                            msg = setup_ui.save_app_tools(state, rid, form.get("app", ""), form)
+                        elif self.path == "/setup/check":
+                            msg = setup_ui.check_connection(state, rid)
+                        else:
+                            msg = setup_ui.start_microsoft_login(state, rid)
                     elif self.path == "/setup/secret":
                         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,80}", form.get("name", "")) or not form.get("value"):
                             raise ValueError("nothing to save")
@@ -380,10 +428,12 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
                         return self._send(404, "not found", "text/plain")
             except DraftError as e:
                 msg = f"The model test failed: {e}."
+            except McpError as e:
+                msg = f"Could not start or reach that app: {e}"
             except (ValueError, FileExistsError, SecretNotFound) as e:
                 msg = str(e)
             except Exception as e:  # e.g. RoleConfigError from an invalid setting
                 msg = str(e) or type(e).__name__
-            self._back("/setup", msg)
+            self._back(back, msg)
 
     return LocalServer((host, port), Handler), token
