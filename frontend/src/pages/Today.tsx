@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { act, get, type InboxItem, type Today } from "../api";
+import { AccountRow } from "../connect";
 import { go, useSession } from "../App";
 import {
   Badge, Button, Empty, Field, Icon, Modal, Notice, RoleChip, RoleDot, Skeleton, flagLabel, greeting, longDate, relative, time, useToast,
@@ -48,6 +49,7 @@ export default function TodayPage() {
   const pending = roles.reduce((n, r) => n + r.pending, 0);
   const review = roles.reduce((n, r) => n + r.review, 0);
   const syncErrors = Object.entries(data?.lastSync ?? {}).filter(([, s]) => s.errors.length);
+  const unconnected = session.roles.flatMap((r) => (r.accounts ?? []).filter((a) => a.status !== "connected").map((a) => ({ ...a, roleId: r.id })));
 
   return (
     <>
@@ -55,17 +57,22 @@ export default function TodayPage() {
         <h1>Today</h1>
         <span className="sub">{data ? longDate(data.date) : ""}</span>
         <div className="spacer" />
-        <Button icon="notes" onClick={() => setNotesOpen(true)}>Add meeting notes</Button>
-        <Button icon="refresh" busy={syncing} onClick={sync}>{syncing ? "Checking…" : "Check for new"}</Button>
+        <Button variant="ghost" icon="notes" onClick={() => setNotesOpen(true)}>Meeting notes</Button>
+        <Button variant="ghost" icon="refresh" busy={syncing} onClick={sync}>{syncing ? "Checking…" : "Check for new"}</Button>
+        {pending > 0 && <Button variant="primary" icon="inbox" onClick={() => go("approvals")}>Review {pending} {pending === 1 ? "draft" : "drafts"}</Button>}
       </header>
       <div className="page">
         <div className="hello">
-          <h2>{greeting()}.</h2>
-          <p>
-            {pending ? `${pending} ${pending === 1 ? "draft is" : "drafts are"} waiting for your approval. ` : "Nothing is waiting for your approval. "}
-            Nothing leaves any account until you approve it.
-          </p>
+          <p className="eyebrow">{greeting()}</p>
+          <h2>{headline(pending, needsReply.length, data?.conflicts.length ?? 0)}</h2>
         </div>
+
+        {unconnected.length > 0 && (
+          <div className="card accounts-card" style={{ marginTop: 16 }}>
+            <div className="card-head"><Icon name="plug" size="sm" /><h3>Connect to start receiving mail</h3></div>
+            {unconnected.map((a) => <AccountRow key={`${a.roleId}-${a.address}`} roleId={a.roleId} account={a} onChanged={() => { refresh(); load(); }} />)}
+          </div>
+        )}
 
         {session.problem && <div style={{ marginTop: 16 }}><Notice tone="warn">{session.problem}</Notice></div>}
         {syncErrors.length > 0 && (
@@ -201,6 +208,15 @@ export default function TodayPage() {
       {notesOpen && data && <NotesModal roles={data.roles} onClose={() => setNotesOpen(false)} onDone={() => { load(); refresh(); }} />}
     </>
   );
+}
+
+function headline(pending: number, replies: number, clashes: number): string {
+  const parts: string[] = [];
+  if (pending) parts.push(`${pending} ${pending === 1 ? "draft needs" : "drafts need"} your approval`);
+  if (replies) parts.push(`${replies} ${replies === 1 ? "message needs" : "messages need"} a reply`);
+  if (clashes) parts.push(`${clashes} calendar ${clashes === 1 ? "clash" : "clashes"}`);
+  if (!parts.length) return "You're all caught up.";
+  return parts.length === 1 ? `${parts[0]}.` : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}.`;
 }
 
 function Stat({ n, label, icon, hot, onClick }: { n: number; label: string; icon: "mail" | "inbox" | "folder" | "task"; hot?: boolean; onClick: () => void }) {

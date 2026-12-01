@@ -2,6 +2,7 @@ import {
   createContext, useCallback, useContext, useEffect, useRef, useState,
   type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode,
 } from "react";
+import { MARK_ARCS } from "./mark";
 
 // ------------------------------------------------------------------ icons (drawn for this app, 24px grid)
 const PATHS: Record<string, ReactNode> = {
@@ -48,15 +49,13 @@ export function Icon({ name, size, className = "" }: { name: IconName; size?: "s
   );
 }
 
-export function BrandMark() {
+export function BrandMark({ size = 22 }: { size?: number }) {
   return (
-    <div className="brand-mark" aria-hidden="true">
-      <div style={{ width: 13 }}>
-        <span style={{ width: 13, background: "#5ea2ff" }} />
-        <span style={{ width: 10, background: "#48c78e" }} />
-        <span style={{ width: 7, background: "#ffc454" }} />
-      </div>
-    </div>
+    <svg className="brand-mark" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+      <rect width="100" height="100" rx="23" fill="#15151b" />
+      {MARK_ARCS.map((d) => <path key={d} d={d} fill="none" stroke="#f4f4f6" strokeWidth="10.5" strokeLinecap="round" />)}
+      <circle cx="50" cy="50" r="7.6" fill="#7c7cf0" />
+    </svg>
   );
 }
 

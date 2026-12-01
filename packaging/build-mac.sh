@@ -13,6 +13,11 @@ npm --prefix frontend ci --no-fund --no-audit
 npm --prefix frontend run build
 
 echo "== engine"
+# Built-in Google sign-in client (optional): from the publisher's secrets, never committed.
+if [ -n "${COS_GOOGLE_CLIENT_ID:-}" ] && [ -n "${COS_GOOGLE_CLIENT_SECRET:-}" ]; then
+  python3 -c 'import json,os; json.dump({"google": {"client_id": os.environ["COS_GOOGLE_CLIENT_ID"], "client_secret": os.environ["COS_GOOGLE_CLIENT_SECRET"]}}, open("src/chief_of_staff/oauth_clients.json", "w"))'
+  echo "built-in Google sign-in client included"
+fi
 uv venv --python 3.13 --allow-existing build/venv-mac >/dev/null
 PY=build/venv-mac/bin/python
 uv pip install --python "$PY" -q --reinstall-package chief-of-staff '.[claude]' 'pyinstaller>=6.11,<7'

@@ -125,7 +125,7 @@ def test_sign_in_through_the_role_page(ui, hosted, vault):  # noqa: F811
     bad = urllib.request.urlopen(state.base_url + "/oauth/callback?code=x&state=forged").read().decode()
     assert "no longer valid" in bad and not vault                     # a forged callback stores nothing
     done = urllib.request.urlopen(callback).read().decode()           # no app cookie: the state value is the proof
-    assert "Signed in to tracker." in done and "/setup/role?id=accel-work" in done
+    assert "Signed in to tracker." in done and "close this tab" in done
     assert "no longer valid" in urllib.request.urlopen(callback).read().decode()   # single use
     assert "oauth-accel-work-tracker-access" in vault
 

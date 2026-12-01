@@ -184,7 +184,7 @@ def start_sign_in(state: AppState, role_id: str, name: str) -> str:
     except NeedsSignIn as e:
         challenge = e.www_authenticate
     auth_url, pending = begin_sign_in(app["url"], f"{state.base_url}/oauth/callback", app.get("client_id", ""), challenge)
-    for old in [k for k, v in state.oauth.items() if time.time() - v["started"] > 900 or (v["role"], v["app"]) == (role_id, name)]:
+    for old in [k for k, v in state.oauth.items() if time.time() - v["started"] > 900 or (v.get("role"), v.get("app")) == (role_id, name)]:
         del state.oauth[old]
     state.oauth[pending["state"]] = {**pending, "role": role_id, "app": name, "auth_url": auth_url}
     return "Ready. Use the 'Continue to sign in' link under the app."
@@ -193,7 +193,7 @@ def start_sign_in(state: AppState, role_id: str, name: str) -> str:
 def complete_sign_in(state: AppState, state_param: str, code: str) -> tuple[str, str]:
     """Called by the browser callback. The one-time `state` value is what proves the callback is ours."""
     pending = state.oauth.pop(state_param, None)
-    if pending is None or time.time() - pending["started"] > 900:
+    if pending is None or pending.get("kind") == "google" or time.time() - pending["started"] > 900:
         raise ValueError("This sign-in link is no longer valid. Start again from the role's page.")
     TokenStore(pending["role"], pending["app"]).save(finish_sign_in(pending, code))
     return pending["role"], pending["app"]
@@ -370,7 +370,7 @@ def render_role(state: AppState, role_id: str, csrf: str) -> str:
                    f"{len(app['read_tools'])} tools may read · {len(app.get('write_tools', []))} need approval</div>"
                    f"<div class=row>{sign}<form method=post action=/setup/app/tools>{ah}<button>Find its tools</button></form>"
                    f"<form method=post action=/setup/app/remove>{ah}<button class=no>Remove</button></form></div>")
-        waiting = next((v for v in state.oauth.values() if (v["role"], v["app"]) == (role_id, name)), None)
+        waiting = next((v for v in state.oauth.values() if (v.get("role"), v.get("app")) == (role_id, name)), None)
         if waiting:
             host = e(waiting["auth_url"].split("/")[2])
             out.append(f"<p><a class=cta href='{e(waiting['auth_url'])}' rel=noreferrer>Continue to sign in at {host} →</a></p>"

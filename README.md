@@ -28,6 +28,7 @@ cos app                                        # opens Today, Approvals and Setu
 
 - `docs/install.md`: install on Mac or Windows, bring your own model
 - `frontend/`: the interface (React + TypeScript), served by the engine at `/app/`
+- `packaging/brand/`: the logo (geometry in `mark.py`, SVGs, logo sheet, design notes)
 - `desktop/`: the Electron shell; `packaging/`: engine recipe, icons and build scripts
 - `docs/setup.md`: connect your own accounts, go live in draft mode, hosted mode
 - `docs/plan.md`: architecture, status per phase, known limits, open decisions

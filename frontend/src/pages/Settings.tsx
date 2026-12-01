@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { act, get, type SettingsData } from "../api";
 import { applyTheme, getTheme, go, useSession, type Theme } from "../App";
 import { Badge, Button, Field, Icon, Notice, RoleDot, Segmented, Skeleton, Switch, useToast } from "../ui";
+import { GoogleSetupDialog, StatusPill } from "../connect";
 
 export default function SettingsPage({ section }: { section?: string }) {
   const { session, refresh } = useSession();
@@ -33,6 +34,7 @@ export default function SettingsPage({ section }: { section?: string }) {
                   <div className="list-item" key={r.id} style={{ alignItems: "center", cursor: "pointer" }} onClick={() => go(`roles/${r.id}`)}>
                     <RoleDot id={r.id} />
                     <div className="grow"><div className="title">{r.name}</div><div className="meta">{r.emails.join(", ") || "No email account"} · {r.kindLabel}</div></div>
+                    {(r.accounts ?? []).length > 0 && <StatusPill status={(r.accounts ?? []).every((a) => a.status === "connected") ? "connected" : "not_connected"} />}
                     <Icon name="chevron" size="sm" className="faint" />
                   </div>
                 ))}
@@ -218,6 +220,7 @@ function DeliveryForm({ data, onDone }: { data: SettingsData; onDone: () => Prom
 
 function Connections({ data, onDone }: { data: SettingsData; onDone: () => Promise<void> }) {
   const [values, setValues] = useState<Record<string, string>>({});
+  const [guide, setGuide] = useState(false);
   const { busy, run } = useAction(onDone);
   return (
     <>
@@ -231,10 +234,18 @@ function Connections({ data, onDone }: { data: SettingsData; onDone: () => Promi
         ))}
       </div>
       <div className="card card-body">
-        <p className="muted" style={{ marginBottom: 12 }}>
-          Google accounts need one OAuth client of type “Desktop app” from Google Cloud Console, with the Gmail and Calendar APIs switched on.
-          Paste its ID and secret here once; it serves all your Google accounts.
-        </p>
+        <div className="row" style={{ marginBottom: 12 }}>
+          <div className="grow">
+            <strong>Google sign-in</strong>
+            <div className="meta">
+              {data.googleClient === "built-in" ? "Included with this app. Connect Google accounts from each role with one click."
+                : data.googleClient ? "Using your own Google sign-in client." : "Not set up yet. Needed once before connecting a Google account."}
+            </div>
+          </div>
+          {data.googleClient ? <Badge tone="ok"><Icon name="check" size="sm" />Ready</Badge> : <Button variant="primary" onClick={() => setGuide(true)}>Set up</Button>}
+        </div>
+        {guide && <GoogleSetupDialog onClose={() => setGuide(false)} onSaved={async () => { setGuide(false); await onDone(); }} />}
+        <p className="meta" style={{ marginBottom: 12 }}>Advanced: replace the Google sign-in client with your own.</p>
         {data.connectorSecrets.map((s) => (
           <div className="field" key={s.name}>
             <label htmlFor={`sec-${s.name}`} className="row">{s.label} {s.saved ? <Badge tone="ok">Saved</Badge> : <Badge>Missing</Badge>}</label>

@@ -31,7 +31,7 @@ chief-of-staff = "chief_of_staff.desktop:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-chief_of_staff = ["role.schema.json", "catalog.yaml", "webui/*", "webui/**/*"]
+chief_of_staff = ["role.schema.json", "catalog.yaml", "oauth_clients.json", "webui/*", "webui/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

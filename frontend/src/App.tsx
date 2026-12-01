@@ -156,6 +156,7 @@ function Sidebar({ page, roleId }: { page: string; roleId: string }) {
           <button key={r.id} className={`nav-item ${roleId === r.id ? "active" : ""}`} onClick={() => go(`roles/${r.id}`)}>
             <span style={{ width: 16, display: "grid", placeItems: "center" }}><RoleDot id={r.id} /></span>
             <span className="grow">{r.name}</span>
+            {(r.accounts ?? []).some((a) => a.status !== "connected") && <span className="dot needs-connect" title="Not connected yet" />}
             {r.kind === "board_confidential" && <Icon name="lock" size="sm" className="faint" />}
             {!!r.pending && <span className="count">{r.pending}</span>}
           </button>

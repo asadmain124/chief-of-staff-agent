@@ -34,6 +34,30 @@ optionally, your AI model.
 - On a Mac, closing the window keeps the app in the Dock (it keeps checking for new mail). Quit with Cmd+Q.
 - The earlier interface is still available from Settings → About → "Open the previous interface".
 
+### Connecting your accounts
+
+Each account has a **Connect** button: on Today until it is connected, on its role's page, and during first-run setup.
+
+1. Press **Connect**. Google's or Microsoft's own sign-in opens in your browser, already set to that address.
+2. Sign in and allow access. The browser shows "You're connected" and closes itself.
+3. The app updates on its own: the account shows **Connected**.
+
+- Sign-in happens in your normal browser on purpose: Google refuses sign-in inside app windows, and your browser has your saved passwords and passkeys.
+- The app checks you signed in with the right address. Choosing a different account is refused and nothing is kept.
+- Google: the access you grant is saved for that role only, in a private file only you can read (`~/.chief-of-staff/credentials/<role>`). Sending directly ("Send it" in Settings) asks for one more permission; the account then shows **Needs more access** until you reconnect.
+- Microsoft 365 needs no setup. It needs Node.js installed (Settings → Connections shows whether it is found).
+- Apps with a web address (Linear, Atlassian, Todoist, ...) have a **Sign in** button on the role's Apps tab that works the same way.
+
+**Google sign-in client.** Google requires every app to have its own sign-in client. If the copy you downloaded includes one
+(Settings → Connections says "Included with this app"), there is nothing to do. If not, the first **Connect** for a Google
+account opens a short guide with direct links: create a project, turn on Gmail and Calendar, set up the consent screen,
+create a "Desktop app" client, and paste its ID and secret. This is needed once per computer.
+
+**For the publisher: build Google sign-in into the app.** Create the "Desktop app" OAuth client once in the company's Google Cloud
+project (consent screen with the app name, logo from `packaging/brand/`, support email and privacy policy), then add two repository
+secrets, `COS_GOOGLE_CLIENT_ID` and `COS_GOOGLE_CLIENT_SECRET`. The desktop workflow writes them into the build and they are never committed.
+Until Google verifies the app, only test users listed on the consent screen can sign in (up to 100); see `docs/distribution-gates.md`.
+
 The Google, Microsoft and Slack connectors start helper programs: install `uv` for Google and Node.js
 for Microsoft and Slack (Settings → Connections tells you which are missing). The app finds them in their usual
 folders even when started from Finder or the Start menu.

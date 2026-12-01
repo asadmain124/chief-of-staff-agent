@@ -13,3 +13,5 @@ __pycache__/
 /desktop/node_modules/
 /desktop/dist/
 /src/chief_of_staff/webui/
+/src/chief_of_staff/oauth_clients.json
+packaging/brand/__pycache__/

@@ -9,6 +9,7 @@ const [w, h] = size.split("x").map(Number);
 app.disableHardwareAcceleration();
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: w, height: h, show: false, webPreferences: { offscreen: true } });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   fs.mkdirSync(outDir, { recursive: true });
   await win.loadURL(loginUrl);
   await win.webContents.executeJavaScript(`localStorage.setItem("cos-theme", ${JSON.stringify(theme)}); true`);

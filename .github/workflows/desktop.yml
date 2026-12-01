@@ -34,10 +34,18 @@ jobs:
         with:
           node-version: "22"
       - run: pip install uv
+      # Optional: the publisher's Google OAuth client ("Desktop app" type), so users can connect Google with one click.
+      # Set these as repository secrets; builds without them ask users for their own client instead.
       - name: Build (Mac)
+        env:
+          COS_GOOGLE_CLIENT_ID: ${{ secrets.COS_GOOGLE_CLIENT_ID }}
+          COS_GOOGLE_CLIENT_SECRET: ${{ secrets.COS_GOOGLE_CLIENT_SECRET }}
         if: runner.os == 'macOS'
         run: packaging/build-mac.sh
       - name: Build (Windows)
+        env:
+          COS_GOOGLE_CLIENT_ID: ${{ secrets.COS_GOOGLE_CLIENT_ID }}
+          COS_GOOGLE_CLIENT_SECRET: ${{ secrets.COS_GOOGLE_CLIENT_SECRET }}
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./packaging/build-windows.ps1

@@ -88,6 +88,8 @@ def handle(handler, state, csrf: str, method: str) -> None:
         body = json.loads(handler.rfile.read(length) or b"{}")
     except ValueError:
         return _json(handler, 400, {"error": "Bad JSON"})
+    if url.path == "/api/connect" and isinstance(body, dict):
+        return _json(handler, 200, connect(state, body))
     if url.path != "/api/action" or not isinstance(body, dict) or body.get("action") not in ACTIONS:
         return _json(handler, 404, {"error": "not found"})
     form = {}
@@ -135,7 +137,7 @@ def serve_frontend(handler, path: str) -> None:
 
 
 # ------------------------------------------------------------------------------------ read endpoints
-def _role_summary(pipe, role) -> dict:
+def _role_summary(pipe, role, state=None) -> dict:
     ctx = pipe.ctx(role.id)
     inbox = ctx.read_json("inbox.json", [])
     return {"id": role.id, "name": role.display_name, "kind": role.confidentiality, "kindLabel": KIND_LABELS[role.confidentiality],
@@ -148,7 +150,8 @@ def _role_summary(pipe, role) -> dict:
 
 def session(state, q, csrf) -> dict:
     pipe = state.pipe            # one snapshot per request: setup changes swap in a new pipeline
-    roles = [_role_summary(pipe, r) for r in pipe.registry] if pipe is not None else []
+    from .account_auth import account_status
+    roles = [{**_role_summary(pipe, r), "accounts": account_status(state, r)} for r in pipe.registry] if pipe is not None else []
     home = str(state.roles_dir.parent) if state.roles_dir is not None else ""
     return {"csrf": csrf, "version": _version(), "home": home, "problem": state.problem,
             "canSetup": state.roles_dir is not None, "roles": roles,
@@ -221,6 +224,7 @@ def approvals(state, q, csrf) -> dict:
 
 
 def settings(state, q, csrf) -> dict:
+    from .oauth_clients import google_client
     from .web import CONNECTOR_SECRETS
     s = state.settings
     return {"settings": {k: s.get(k) for k in ("llm_provider", "llm_model", "llm_base_url", "llm_board_confidential", "delivery", "sync_minutes")},
@@ -229,10 +233,12 @@ def settings(state, q, csrf) -> dict:
             "delivery": [{"id": k, "label": v} for k, v in DELIVERY.items()],
             "requirements": state.requirements(),
             "connectorSecrets": [{"name": n, "label": label, "saved": has_secret(n)} for n, label in CONNECTOR_SECRETS],
+            "googleClient": (lambda c: c.source if c else "")(google_client()),
             "problem": state.problem, "home": str(state.roles_dir.parent) if state.roles_dir is not None else "", "version": _version()}
 
 
 def role(state, q, csrf) -> dict:
+    from .account_auth import account_status
     from .remote_mcp import TokenStore
     from .setup_ui import CONFIDENTIALITY, PERMISSION_CHOICES, PERMISSION_LABELS, TOOL_CHOICES
     rid, pipe = q.get("id", ""), state.pipe
@@ -245,7 +251,7 @@ def role(state, q, csrf) -> dict:
     apps = []
     for app in raw.get("apps", []):
         name, hosted = app["name"], bool(app.get("url"))
-        waiting = next((v for v in state.oauth.values() if (v["role"], v["app"]) == (rid, name)), None)
+        waiting = next((v for v in state.oauth.values() if (v.get("role"), v.get("app")) == (rid, name)), None)
         found = state.app_tools.get((rid, name))
         apps.append({"name": name, "hosted": hosted, "where": app["url"] if hosted else " ".join(app["command"]),
                      "signedIn": hosted and TokenStore(rid, name).signed_in(),
@@ -274,7 +280,8 @@ def role(state, q, csrf) -> dict:
             "clickup": {"listId": raw.get("tasks", {}).get("list_id", ""), "tokenSaved": has_secret(f"clickup-token-{rid}")},
             "apps": apps, "toolChoices": TOOL_CHOICES,
             "msJob": {"lines": job["lines"], "done": job["done"]} if job else None,
-            "audit": {"csv": f"/audit?role={rid}&format=csv", "json": f"/audit?role={rid}&format=json"}}
+            "audit": {"csv": f"/audit?role={rid}&format=csv", "json": f"/audit?role={rid}&format=json"},
+            "connections": account_status(state, r)}
 
 
 def catalog(state, q, csrf) -> dict:
@@ -293,9 +300,46 @@ def catalog(state, q, csrf) -> dict:
     return {"hosted": hosted, "local": local}
 
 
+def connect(state, body: dict) -> dict:
+    """Start a sign-in. Returns the page to open (Google, hosted apps), or says the sign-in is running (Microsoft)."""
+    from . import account_auth, setup_ui
+    from .mcp_client import McpError
+    rid, pipe = str(body.get("role", "")), state.pipe
+    if pipe is None or rid not in pipe.registry.ids():
+        return {"ok": False, "message": "That role no longer exists."}
+    role_ = pipe.registry.get(rid)
+    try:
+        if body.get("app"):
+            name = str(body["app"])
+            with state.lock:
+                message = setup_ui.start_sign_in(state, rid, name)
+            waiting = next((v for v in state.oauth.values() if (v.get("role"), v.get("app")) == (rid, name)), None)
+            return {"ok": True, "message": message, "url": waiting["auth_url"] if waiting else ""}
+        address = str(body.get("address", "")).lower()
+        acct = next((a for a in role_.raw["accounts"].get("email", []) if a["address"].lower() == address), None)
+        if acct is None:
+            return {"ok": False, "message": "That account is not part of this role."}
+        if acct["provider"] == "google":
+            return {"ok": True, "url": account_auth.begin_google(state, rid, address), "message": "Continue in your browser."}
+        account_auth.begin_microsoft(state, rid, address)
+        return {"ok": True, "url": "", "waiting": True, "message": "Microsoft's sign-in page is opening in your browser."}
+    except account_auth.NeedsSetup as e:
+        return {"ok": False, "needsSetup": str(e), "message": "Google sign-in needs to be set up once on this computer."}
+    except (McpError, ValueError) as e:
+        return {"ok": False, "message": str(e)}
+
+
+def connections(state, q, csrf) -> dict:
+    from . import account_auth
+    rid, pipe = q.get("id", ""), state.pipe
+    if pipe is None or rid not in pipe.registry.ids():
+        raise LookupError("That role no longer exists.")
+    return {"accounts": account_auth.account_status(state, pipe.registry.get(rid))}
+
+
 def health(state, q, csrf) -> dict:
     return {"ok": True, "time": datetime.now(timezone.utc).isoformat()}
 
 
-GETS = {"/api/session": session, "/api/today": today, "/api/approvals": approvals, "/api/settings": settings,
+GETS = {"/api/connections": connections, "/api/session": session, "/api/today": today, "/api/approvals": approvals, "/api/settings": settings,
         "/api/role": role, "/api/catalog": catalog, "/api/health": health}

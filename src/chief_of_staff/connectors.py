@@ -66,9 +66,14 @@ class GoogleConnector:
         self._launch = launcher or self._default_launcher
 
     def _default_launcher(self, mode: str) -> McpClient:
+        from .oauth_clients import google_client
+        from .secrets import SecretNotFound
+        client = google_client()
+        if client is None:
+            raise SecretNotFound("secret 'google-oauth-client-id' not found")
         env = {"USER_GOOGLE_EMAIL": self.address,
-               "GOOGLE_OAUTH_CLIENT_ID": get_secret("google-oauth-client-id"),
-               "GOOGLE_OAUTH_CLIENT_SECRET": get_secret("google-oauth-client-secret"),
+               "GOOGLE_OAUTH_CLIENT_ID": client.client_id,
+               "GOOGLE_OAUTH_CLIENT_SECRET": client.client_secret,
                "WORKSPACE_MCP_CREDENTIALS_DIR": _creds(self.role_id)}
         return McpClient(["uvx", WORKSPACE_MCP, "--single-user", "--permissions", *self.PERMISSIONS[mode]], env)
 

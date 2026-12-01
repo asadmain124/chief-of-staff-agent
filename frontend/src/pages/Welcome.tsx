@@ -3,6 +3,7 @@ import { get, type SettingsData } from "../api";
 import { go, useSession } from "../App";
 import { BrandMark, Button, Icon, Skeleton, type IconName } from "../ui";
 import { AddAccount, ModelForm } from "./Settings";
+import { AccountRow } from "../connect";
 
 const POINTS: { icon: IconName; title: string; text: string }[] = [
   { icon: "lock", title: "Every role is sealed", text: "Each account gets its own memory, drafts, approvals and audit log. Nothing crosses between roles unless you allow it." },
@@ -12,22 +13,22 @@ const POINTS: { icon: IconName; title: string; text: string }[] = [
 
 export default function WelcomePage() {
   const { session, refresh } = useSession();
-  const [step, setStep] = useState(session.roles.length ? 2 : 0);
+  const [step, setStep] = useState(session.roles.length ? 3 : 0);
   const [settings, setSettings] = useState<SettingsData | null>(null);
 
   useEffect(() => {   // keep this page open while the first account is added
     if (!window.location.hash.startsWith("#/welcome")) window.location.replace("#/welcome");
   }, []);
   useEffect(() => {
-    if (step === 2) get<SettingsData>("settings").then(setSettings).catch(() => {});
+    if (step === 3) get<SettingsData>("settings").then(setSettings).catch(() => {});
   }, [step]);
 
   return (
     <div className="welcome">
       <div className="welcome-card">
-        <div className="row" style={{ marginBottom: 18, justifyContent: "center" }}><BrandMark /><strong>Chief of Staff</strong></div>
+        <div className="welcome-brand"><BrandMark size={44} /><strong>Chief of Staff</strong></div>
         <div className="card">
-          <div className="steps" aria-hidden="true">{[0, 1, 2].map((i) => <span key={i} className={i <= step ? "on" : ""} />)}</div>
+          <div className="steps" aria-hidden="true">{[0, 1, 2, 3].map((i) => <span key={i} className={i <= step ? "on" : ""} />)}</div>
           {step === 0 && (
             <>
               <h1>One assistant for all your roles</h1>
@@ -52,6 +53,24 @@ export default function WelcomePage() {
             </>
           )}
           {step === 2 && (
+            <>
+              <h1>Connect your account</h1>
+              <p className="lead">Sign in once so new mail and your calendar can come in. Your provider's sign-in opens in your browser; this app never sees your password.</p>
+              <div className="card accounts-card">
+                {session.roles.flatMap((r) => (r.accounts ?? []).map((a) => (
+                  <AccountRow key={`${r.id}-${a.address}`} roleId={r.id} account={a} onChanged={refresh} />
+                )))}
+              </div>
+              <div className="row" style={{ marginTop: 16 }}>
+                <Button variant="ghost" onClick={() => setStep(1)}>Add another account</Button>
+                <span className="grow" />
+                <Button variant="primary" onClick={() => setStep(3)}>
+                  {session.roles.some((r) => (r.accounts ?? []).some((a) => a.status !== "connected")) ? "Skip for now" : "Continue"}
+                </Button>
+              </div>
+            </>
+          )}
+          {step === 3 && (
             <>
               <h1>Choose your AI model</h1>
               <p className="lead">Optional. Without one, replies use fixed templates. Bring your own key from Anthropic, OpenAI, Gemini, or run a local model.</p>

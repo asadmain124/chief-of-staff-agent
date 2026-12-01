@@ -4,6 +4,7 @@ export type Kind = "internal" | "board_confidential" | "personal";
 
 export interface RoleSummary {
   id: string;
+  accounts?: AccountStatus[];
   name: string;
   kind: Kind;
   kindLabel: string;
@@ -12,6 +13,14 @@ export interface RoleSummary {
   review: number;
   needsReply: number;
   tasks: number;
+}
+
+export interface AccountStatus {
+  address: string;
+  provider: "google" | "microsoft";
+  status: "connected" | "not_connected" | "needs_more_access" | "working";
+  detail: string;
+  connectedAt?: number;
 }
 
 export interface Session {
@@ -120,6 +129,7 @@ export interface SettingsData {
   problem: string;
   home: string;
   version: string;
+  googleClient: "" | "settings" | "environment" | "built-in";
 }
 
 export interface RoleApp {
@@ -161,6 +171,7 @@ export interface RoleDetail {
   toolChoices: Record<string, string>;
   msJob: { lines: string[]; done: boolean } | null;
   audit: { csv: string; json: string };
+  connections: AccountStatus[];
 }
 
 export interface Catalog {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { act, get, type Catalog, type RoleApp, type RoleDetail } from "../api";
+import { AccountRow, openSignIn } from "../connect";
 import { go, useSession } from "../App";
 import {
   Badge, Button, Empty, Field, Icon, Modal, Notice, Segmented, Skeleton, TagInput, ToggleRow, roleColor, useToast,
@@ -9,7 +10,7 @@ type Tab = "profile" | "routing" | "permissions" | "sharing" | "chat" | "apps" |
 const TABS: { id: Tab; label: string }[] = [
   { id: "profile", label: "Profile" }, { id: "routing", label: "What belongs here" }, { id: "permissions", label: "Permissions" },
   { id: "sharing", label: "Sharing & inbox" }, { id: "chat", label: "Chat & tasks" }, { id: "apps", label: "Apps" },
-  { id: "connection", label: "Connection" },
+  { id: "connection", label: "Checks & audit" },
 ];
 
 interface Form {
@@ -120,8 +121,7 @@ export default function RolePage({ id }: { id: string }) {
   return (
     <>
       <header className="topbar">
-        <h1>{role.displayName}</h1>
-        <span className="sub">{role.emails.join(", ") || "No email account"}</span>
+        <h1>Roles</h1>
         <div className="spacer" />
         <a className="btn ghost" href={role.audit.csv} download><Icon name="download" size="sm" />Audit log</a>
       </header>
@@ -135,10 +135,16 @@ export default function RolePage({ id }: { id: string }) {
                 {role.confidentiality === "board_confidential" && <Icon name="lock" size="sm" />}
                 {role.confidentialityChoices[role.confidentiality]}
               </Badge>
-              {role.accounts.map((a) => <Badge key={a.address}><Icon name="mail" size="sm" />{a.address} · {a.provider === "google" ? "Google" : "Microsoft 365"}</Badge>)}
+              <span className="meta">{role.emails.join(", ") || "No email account"}</span>
             </div>
           </div>
         </div>
+
+        {role.connections.length > 0 && (
+          <div className="card accounts-card">
+            {role.connections.map((a) => <AccountRow key={a.address} roleId={id} account={a} onChanged={() => { load(false); refresh(); }} />)}
+          </div>
+        )}
 
         <div className="tabs" role="tablist">
           {TABS.map((t) => (
@@ -274,7 +280,7 @@ export default function RolePage({ id }: { id: string }) {
           </>
         )}
 
-        {tab === "apps" && <AppsTab role={role} run={run} />}
+        {tab === "apps" && <AppsTab role={role} run={run} reload={() => load(false)} />}
         {tab === "connection" && <ConnectionTab role={role} run={run} reload={() => load(false)} onRemove={() => setRemoving(true)} />}
 
         {dirty && (
@@ -293,8 +299,23 @@ export default function RolePage({ id }: { id: string }) {
 // ------------------------------------------------------------------ apps
 type Run = (action: string, fields?: Record<string, string | boolean>) => Promise<{ ok: boolean; message: string }>;
 
-function AppsTab({ role, run }: { role: RoleDetail; run: Run }) {
+function AppsTab({ role, run, reload }: { role: RoleDetail; run: Run; reload: () => void }) {
   const [adding, setAdding] = useState(false);
+  const toast = useToast();
+  const connectApp = async (name: string) => {
+    try {
+      const session = await get<{ csrf: string }>("session");
+      const res = await fetch("/api/connect", { method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-COS-CSRF": session.csrf }, body: JSON.stringify({ role: role.id, app: name }) });
+      const r = await res.json();
+      toast(r.ok ? "info" : "error", r.url ? "Finish signing in in your browser, then come back here." : r.message);
+      reload();
+      return r;
+    } catch (e) {
+      toast("error", (e as Error).message);
+      return null;
+    }
+  };
   return (
     <>
       <div className="row" style={{ marginBottom: 12 }}>
@@ -303,18 +324,24 @@ function AppsTab({ role, run }: { role: RoleDetail; run: Run }) {
       </div>
       {role.apps.length === 0 ? (
         <div className="card"><Empty icon="plug" title="No apps yet">GitHub, Notion, Jira, Linear and others can be connected per role.</Empty></div>
-      ) : role.apps.map((a) => <AppCard key={a.name} app={a} run={run} choices={role.toolChoices} />)}
+      ) : role.apps.map((a) => <AppCard key={a.name} app={a} run={run} choices={role.toolChoices} connectApp={connectApp} />)}
       {adding && <AddAppModal onClose={() => setAdding(false)} run={run} />}
     </>
   );
 }
 
-function AppCard({ app, run, choices }: { app: RoleApp; run: Run; choices: Record<string, string> }) {
+function AppCard({ app, run, choices, connectApp }: { app: RoleApp; run: Run; choices: Record<string, string>; connectApp: (name: string) => Promise<{ url?: string } | null> }) {
   const [busy, setBusy] = useState("");
   const [picks, setPicks] = useState<Record<string, string>>({});
   useEffect(() => {
     setPicks(Object.fromEntries((app.tools ?? []).map((t) => [t.name, t.choice])));
   }, [app.tools]);
+  const signIn = async () => {
+    setBusy("signin");
+    const r = await connectApp(app.name);
+    setBusy("");
+    if (r?.url) openSignIn(r.url);
+  };
   const doRun = async (key: string, action: string, fields: Record<string, string | boolean> = {}) => {
     setBusy(key);
     await run(action, { app: app.name, ...fields });
@@ -327,7 +354,7 @@ function AppCard({ app, run, choices }: { app: RoleApp; run: Run; choices: Recor
         <strong>{app.name}</strong>
         {app.hosted ? (app.signedIn ? <Badge tone="ok">Signed in</Badge> : <Badge tone="warn">Not signed in</Badge>) : <Badge>On this computer</Badge>}
         <span className="grow" />
-        {app.hosted && <Button size="sm" variant={app.signedIn ? undefined : "primary"} busy={busy === "signin"} onClick={() => doRun("signin", "/setup/app/signin")}>{app.signedIn ? "Sign in again" : "Sign in"}</Button>}
+        {app.hosted && <Button size="sm" variant={app.signedIn ? undefined : "primary"} busy={busy === "signin"} onClick={signIn}>{app.signedIn ? "Sign in again" : "Sign in"}</Button>}
         <Button size="sm" busy={busy === "tools"} onClick={() => doRun("tools", "/setup/app/tools")}>Find its tools</Button>
         <Button size="sm" variant="danger" busy={busy === "remove"} onClick={() => doRun("remove", "/setup/app/remove")}>Remove</Button>
       </div>

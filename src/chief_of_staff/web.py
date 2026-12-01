@@ -10,6 +10,7 @@ import html
 import json
 import re
 import secrets
+import time
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
@@ -24,7 +25,7 @@ from .pipeline import TemplateDrafter
 from .mcp_client import McpError
 from .meetings import add_meeting
 from .secrets import SecretNotFound, has_secret, set_secret
-from . import api, setup_ui
+from . import account_auth, api, setup_ui
 
 CSS = """
 :root{--bg:#f6f5f1;--card:#fff;--ink:#1c1b19;--muted:#6b6862;--line:#dcd9d1;--ok:#1f6f4a;--no:#9b2c2c;--warn:#8a5a00;--warnbg:#fdf3d7}
@@ -410,7 +411,8 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'")
+            if "Content-Security-Policy" not in (headers or {}):
+                self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'")
             self.send_header("X-Frame-Options", "DENY")
             for k, v in (headers or {}).items():
                 self.send_header(k, v)
@@ -429,17 +431,35 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
             if url.path == "/oauth/callback":
                 # Reached by a redirect from the provider, so the app's own cookie is not sent.
                 # The single-use `state` value issued when the sign-in started is the proof.
+                pending = state.oauth.get(q.get("state", [""])[0])
+                if pending and pending.get("kind") == "google":
+                    state.oauth.pop(q["state"][0], None)
+                    try:
+                        if q.get("error"):
+                            raise ValueError("The sign-in was cancelled." if q["error"][0] == "access_denied"
+                                             else f"Google did not complete the sign-in ({q['error'][0][:60]}).")
+                        if time.time() - pending["started"] > account_auth.SIGN_IN_TTL:
+                            raise ValueError("This sign-in link expired. Start again from the app.")
+                        done = account_auth.finish_google(pending, q.get("code", [""])[0])
+                        page_html = account_auth.result_page(True, "You're connected", f"{done['address']} is connected. "
+                                                             "You can close this tab and go back to Chief of Staff.")
+                    except ValueError as e:
+                        page_html = account_auth.result_page(False, "Not connected", str(e))
+                    except Exception as e:
+                        page_html = account_auth.result_page(False, "Not connected", f"Something went wrong ({type(e).__name__}).")
+                    return self._send(200, page_html, headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"})
                 try:
                     if q.get("error"):
                         raise ValueError(f"The provider did not complete the sign-in ({q['error'][0][:60]}).")
-                    rid, app = setup_ui.complete_sign_in(state, q.get("state", [""])[0], q.get("code", [""])[0])
-                    note, link = f"Signed in to {app}.", f"/setup/role?id={quote(rid)}"
+                    _rid, app = setup_ui.complete_sign_in(state, q.get("state", [""])[0], q.get("code", [""])[0])
+                    note, ok = f"Signed in to {app}.", True
                 except (ValueError, McpError, SecretNotFound) as e:
-                    note, link = str(e), "/setup"
+                    note, ok = str(e), False
                 except Exception as e:
-                    note, link = f"Sign-in could not be saved ({type(e).__name__}).", "/setup"
-                return self._send(200, page("Sign-in", "/setup", f"<h1>{html.escape(note)}</h1>"
-                                            f"<p><a class=cta href='{link}'>Return to the app →</a></p>"))
+                    note, ok = f"Sign-in could not be saved ({type(e).__name__}).", False
+                return self._send(200, account_auth.result_page(ok, "You're connected" if ok else "Not connected",
+                                                                f"{note} You can close this tab and go back to Chief of Staff." if ok else note),
+                                  headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"})
             if not self._authed():
                 return self._send(403, "Forbidden. Open the link the app printed when it started.", "text/plain")
             if url.path.startswith("/api/"):
