@@ -8,8 +8,9 @@ used as a pinned dependency with one profile per role.
 
 ## Install
 
-Runs locally on Mac and Windows. Double-click `launchers/install-mac.command` or
-`launchers/install-windows.bat`, then **Chief of Staff** on your Desktop. Details: `docs/install.md`.
+Runs locally on Mac and Windows as a desktop app. Download the `.dmg` (Mac) or `.exe` (Windows) from
+the **Releases** page, open it, and you are done: Python and every library are inside. Build it
+yourself with `packaging/build-mac.sh` or `packaging/build-windows.ps1`. Details: `docs/install.md`.
 
 You bring your own AI model: Anthropic, OpenAI, Gemini, any OpenAI-compatible service, or a local
 model. Keys go into your system keychain.
@@ -20,12 +21,13 @@ model. Keys go into your system keychain.
 pip install -e '.[dev]'
 pytest -q
 cos ingest tests/fixtures/seed_emails.json     # routes 50 sample emails into 3 roles
-cos app                                        # opens Today, Approvals and Setup in your browser
+cos app                                        # opens Today, Approvals and Setup in your browser (--window for the desktop window)
 ```
 
 ## Where things are
 
 - `docs/install.md`: install on Mac or Windows, bring your own model
+- `packaging/`: the desktop app build (PyInstaller recipe, icons, build scripts)
 - `docs/setup.md`: connect your own accounts, go live in draft mode, hosted mode
 - `docs/plan.md`: architecture, status per phase, known limits, open decisions
 - `docs/oss-landscape.md`: similar open-source projects and what we take from each

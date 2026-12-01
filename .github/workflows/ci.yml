@@ -23,6 +23,7 @@ jobs:
       - run: cos validate
       - run: python scripts/check_licenses.py
       - run: diff schemas/role.schema.json src/chief_of_staff/role.schema.json
+      - run: diff apps/catalog.yaml src/chief_of_staff/catalog.yaml
       - run: pytest -q
       - name: The app starts and serves its pages
         run: |

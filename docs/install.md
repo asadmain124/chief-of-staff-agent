@@ -3,7 +3,45 @@
 The app runs entirely on your own computer. It opens in your browser, but it is not a website:
 it listens only on this machine, and your keys go into your system keychain.
 
-## Install (about 5 minutes)
+## Install the desktop app (recommended, about 2 minutes)
+
+Download the file for your computer from the repository's **Releases** page (built automatically by
+`.github/workflows/desktop.yml` for every `v*` tag), or from the latest **desktop** workflow run's artifacts.
+
+| | Mac | Windows |
+| --- | --- | --- |
+| File | `ChiefOfStaff-<version>-mac-arm64.dmg` (Apple Silicon) or `-mac-x86_64.dmg` (Intel) | `ChiefOfStaff-<version>-windows-x64.exe` |
+| 1 | Open the `.dmg` and drag **Chief of Staff** onto **Applications** | Save the `.exe` anywhere (for example your Desktop) |
+| 2 | First time only: right-click the app, choose **Open**, then **Open** | First time only: if SmartScreen appears, choose **More info**, then **Run anyway** |
+| 3 | Double-click **Chief of Staff** in Applications or Launchpad | Double-click it |
+
+Nothing else to install: Python and every library are inside the app. The step-2 warning appears because
+the app is not yet signed with an Apple Developer ID or a Windows code-signing certificate.
+If macOS says the app "is damaged", run `xattr -dr com.apple.quarantine "/Applications/Chief of Staff.app"` once.
+
+What you will see: a small **Chief of Staff** window, and the app opening in your browser.
+
+- **Open Chief of Staff** opens it in your browser again. Clicking the Dock icon on a Mac does the same.
+- **Show my files** opens the folder with your roles, data and settings.
+- **Quit** (or closing the window, or Cmd-Q) stops it.
+- Opening the app while it is already running just brings you back to the running copy.
+- Its log is in the files folder under `logs/app.log`.
+
+The Google, Microsoft and Slack connectors start helper programs: install `uv` for Google and Node.js
+for Microsoft and Slack (the Setup page tells you which are missing). The app finds them in their usual
+folders even when started from Finder or the Start menu.
+
+### Build the app yourself
+
+| | Command | Result |
+| --- | --- | --- |
+| Mac | `packaging/build-mac.sh` (add `--install` to copy it into /Applications) | `dist/Chief of Staff.app` and a `.dmg` |
+| Windows | `powershell -ExecutionPolicy Bypass -File packaging\build-windows.ps1` | `dist\ChiefOfStaff.exe` |
+
+Both need `uv`. To publish a release: bump `version` in `pyproject.toml`, then `git tag v<version> && git push --tags`.
+
+## Install with the script launchers (developers)
+
 
 | | Mac | Windows |
 | --- | --- | --- |
@@ -70,4 +108,5 @@ Run `cos where` to print the exact folders. Set `COS_HOME` to use a different on
 - The automated tests and an app start-up check run on Mac, Windows and Linux machines in GitHub's CI on every push.
 - The installers themselves, the keychain on a real Mac or PC, and the live connectors have not been run by anyone yet.
 - Hosted-app sign-in is tested against a fake server that follows the MCP sign-in standard, and in a real browser, but not against any real vendor.
-- There is no signed, packaged `.app` or `.exe`. The launcher is a small script on your Desktop.
+- The packaged `.app` was built, opened from Finder, and tested on an Apple Silicon Mac: pages, sign-in token, adding an account, saving a key to the Keychain, a live model call, reopening while running, and quitting. The `desktop` workflow builds and starts the Mac (Apple Silicon and Intel) and Windows apps on GitHub's machines.
+- The `.app` and `.exe` are not signed with an Apple Developer ID or a Windows certificate, and the Mac app is not notarized, hence the one-time "Open anyway" step.
