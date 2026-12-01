@@ -8,9 +8,9 @@ used as a pinned dependency with one profile per role.
 
 ## Install
 
-Runs locally on Mac and Windows as a desktop app. Download the `.dmg` (Mac) or `.exe` (Windows) from
-the **Releases** page, open it, and you are done: Python and every library are inside. Build it
-yourself with `packaging/build-mac.sh` or `packaging/build-windows.ps1`. Details: `docs/install.md`.
+Runs locally on Mac and Windows as a desktop app in its own window. Download the `.dmg` (Mac) or the
+installer `.exe` (Windows) from the **Releases** page and open it: the engine and every library are inside.
+Build it yourself with `packaging/build-mac.sh` or `packaging/build-windows.ps1`. Details: `docs/install.md`.
 
 You bring your own AI model: Anthropic, OpenAI, Gemini, any OpenAI-compatible service, or a local
 model. Keys go into your system keychain.
@@ -27,7 +27,8 @@ cos app                                        # opens Today, Approvals and Setu
 ## Where things are
 
 - `docs/install.md`: install on Mac or Windows, bring your own model
-- `packaging/`: the desktop app build (PyInstaller recipe, icons, build scripts)
+- `frontend/`: the interface (React + TypeScript), served by the engine at `/app/`
+- `desktop/`: the Electron shell; `packaging/`: engine recipe, icons and build scripts
 - `docs/setup.md`: connect your own accounts, go live in draft mode, hosted mode
 - `docs/plan.md`: architecture, status per phase, known limits, open decisions
 - `docs/oss-landscape.md`: similar open-source projects and what we take from each

@@ -54,19 +54,20 @@ license check. Turning it on is a decision for Asad (open decision in `docs/plan
 
 ## Desktop app builds (`packaging/`)
 
-The Mac `.app`/`.dmg` and Windows `.exe` built by `.github/workflows/desktop.yml` contain, in addition to
+The Mac `.app`/`.dmg` and Windows installer built by `.github/workflows/desktop.yml` contain, in addition to
 the packages above:
 
 | Component | License | Notes |
 | --- | --- | --- |
 | CPython 3.13 runtime and standard library | PSF-2.0 | The interpreter itself, as with any frozen Python app |
-| Tcl/Tk (through `tkinter`) | Tcl/Tk license (BSD-style) | The small Open / Quit window |
+| Electron 45 (includes Chromium and Node.js) | MIT; Chromium's own notices ship in the app as `LICENSES.chromium.html` | The app window |
+| React, React DOM, scheduler | MIT | The interface (`frontend/`); CI fails if another runtime package appears |
 | OpenSSL (through CPython) | Apache-2.0 | HTTPS to model providers and hosted apps |
 | PyInstaller bootloader | GPL-2.0-or-later with the PyInstaller exception | The exception explicitly allows distributing built apps under any license |
 | The `claude` extra: anthropic, anyio, httpx2, httpcore2, h11, idna, sniffio, jiter, pydantic, pydantic-core, annotated-types, typing-inspection, docstring-parser, truststore, opentelemetry-api | MIT, Apache-2.0, BSD-3-Clause | Same extra the `launchers/` installers already install |
 | typing-extensions | PSF-2.0 | Pulled in by the `claude` extra; the one package outside the allow list (see below) |
 
-PyInstaller itself is a build tool only and is never part of the project's dependencies.
+PyInstaller, electron-builder, Vite and TypeScript are build tools only and are not shipped.
 
 ## Known gap
 

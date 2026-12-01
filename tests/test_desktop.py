@@ -98,3 +98,26 @@ def test_catalog_works_outside_a_checkout(tmp_path, capsys):
     assert cli.main(["--home", str(home), "apps", "catalog"]) == 0
     out = capsys.readouterr().out
     assert "hosted" in out and len(out.splitlines()) > 3
+
+
+def test_reload_never_leaves_requests_without_a_pipeline(tmp_path, monkeypatch):
+    """A setup change rebuilds the pipeline while other requests are being served; they must keep the old one."""
+    import shutil
+    from pathlib import Path
+
+    from chief_of_staff import app as app_module
+    root = Path(__file__).resolve().parent.parent
+    home = tmp_path / "home"
+    shutil.copytree(root / "roles", home / "roles")
+    shutil.copytree(root / "signatures", home / "signatures")
+    state = app_module.AppState(home / "roles", home / "data", home / "cos.yaml")
+    seen = []
+    real = app_module.Pipeline
+
+    def watching(*a, **k):
+        seen.append(state.pipe)          # what a concurrent request would see right now
+        return real(*a, **k)
+    monkeypatch.setattr(app_module, "Pipeline", watching)
+    old = state.pipe
+    state.reload()
+    assert seen == [old] and state.pipe is not old and state.pipe is not None

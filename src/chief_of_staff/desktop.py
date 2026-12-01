@@ -174,10 +174,36 @@ def show_folder(path: Path) -> None:
 
 
 # ------------------------------------------------------------------------------------ front ends
+def _stop_on_signals() -> None:
+    """Treat SIGTERM (sent by the desktop shell or a service manager) like Ctrl+C, so shutdown is clean."""
+    import signal
+
+    def raise_interrupt(*_):
+        raise KeyboardInterrupt
+    try:
+        signal.signal(signal.SIGTERM, raise_interrupt)
+    except (ValueError, OSError):   # not the main thread, or not supported here
+        pass
+
+
+def _exit_when_stdin_closes(running: Running) -> None:
+    """Used by the desktop shell: when the app that started us goes away (even if it crashed), stop."""
+    def watch():
+        try:
+            while sys.stdin.read(4096):
+                pass
+        except (OSError, ValueError):
+            pass
+        running.stop()
+        os._exit(0)
+    threading.Thread(target=watch, name="cos-parent-watch", daemon=True).start()
+
+
 def run_console(running: Running, open_browser: bool) -> int:
     print(f"Chief of Staff is running. Files: {running.home}\nOpen: {running.url}\nPress Ctrl+C to stop.", flush=True)
     if open_browser:
         threading.Timer(0.5, webbrowser.open, [running.url]).start()
+    _stop_on_signals()
     try:
         while True:
             time.sleep(3600)
@@ -236,16 +262,18 @@ def run_window(running: Running, open_browser: bool) -> int:
 
 
 def launch(home: Path, roles: str, data_dir: str, settings: str, port: int = DEFAULT_PORT,
-           open_browser: bool = True, window: bool = False) -> int:
+           open_browser: bool = True, window: bool = False, exit_with_stdin: bool = False) -> int:
     """Open the copy that is already running, or start one."""
     prepare_environment()
     existing = running_instance(home)
     if existing:
-        print(f"Chief of Staff is already running.\nOpen: {existing}", flush=True)
+        print(f"Chief of Staff is already running. Files: {home}\nOpen: {existing}", flush=True)
         if open_browser:
             webbrowser.open(existing)
         return 0
     running = start(home, roles, data_dir, settings, port)
+    if exit_with_stdin:
+        _exit_when_stdin_closes(running)
     if window:
         try:
             return run_window(running, open_browser)
@@ -261,6 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--no-window", action="store_true", help="run without the window (prints the link instead)")
+    ap.add_argument("--exit-with-stdin", action="store_true", help="stop when standard input closes (used by the desktop shell)")
     # macOS passes -psn_0_12345 to apps opened from Finder on older systems.
     args, _unknown = ap.parse_known_args(argv)
     home = Path(args.home).expanduser() if args.home else app_home()
@@ -268,7 +297,8 @@ def main(argv: list[str] | None = None) -> int:
     if (getattr(sys, "frozen", False) and not args.no_window) or sys.stdout is None:
         _log_to_file(home)
     return launch(home, str(home / "roles"), str(home / "data"), str(home / "cos.yaml"),
-                  port=args.port, open_browser=not args.no_browser, window=not args.no_window)
+                  port=args.port, open_browser=not args.no_browser, window=not args.no_window,
+                  exit_with_stdin=args.exit_with_stdin)
 
 
 if __name__ == "__main__":
