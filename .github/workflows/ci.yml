@@ -23,6 +23,7 @@ jobs:
       - run: cos validate
       - run: python scripts/check_licenses.py
       - run: diff schemas/role.schema.json src/chief_of_staff/role.schema.json
+      - run: diff apps/catalog.yaml src/chief_of_staff/catalog.yaml
       - run: pytest -q
       - name: The app starts and serves its pages
         run: |
@@ -34,3 +35,23 @@ jobs:
           page=$(curl -s -b jar http://127.0.0.1:8791/setup)
           echo "login: $code"; echo "$page" | grep -q "Your AI model"
           cos where
+  interface:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm --prefix frontend ci --no-fund --no-audit
+      - run: npm --prefix frontend run build      # type-checks, then builds into src/chief_of_staff/webui
+      - run: node --check desktop/main.js
+      - name: Runtime dependencies of the interface are MIT
+        run: |
+          cd frontend && node -e '
+            const lock = require("./package-lock.json"); const bad = [];
+            for (const [p, m] of Object.entries(lock.packages)) {
+              if (!p || m.dev) continue;
+              if (!["MIT","Apache-2.0","BSD-2-Clause","BSD-3-Clause"].includes(m.license)) bad.push(p + " " + m.license);
+            }
+            if (bad.length) { console.error("Outside the allow list:", bad); process.exit(1); }
+            console.log("interface runtime licenses ok");'

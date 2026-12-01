@@ -49,18 +49,25 @@ class AppState:
 
     def reload(self) -> None:
         """Re-read settings and role profiles. A broken profile stops everything except the Setup page."""
-        self.problem, self.pipe = "", None
+        # Build everything first and swap it in at the end: requests served meanwhile keep using the
+        # previous pipeline instead of finding none.
         try:
-            self.settings = load_settings(self.settings_path)
-            registry = load_roles(self.roles_dir)
+            settings = load_settings(self.settings_path)
         except RoleConfigError as e:
-            self.problem = str(e)
+            self.problem, self.pipe = str(e), None
             return
         try:
-            drafter = make_drafter(self.settings, TemplateDrafter())
+            registry = load_roles(self.roles_dir)
+        except RoleConfigError as e:
+            self.settings, self.problem, self.pipe = settings, str(e), None
+            return
+        problem = ""
+        try:
+            drafter = make_drafter(settings, TemplateDrafter())
         except DraftError as e:
-            self.problem, drafter = f"AI model is not ready: {e}. Using template replies for now.", TemplateDrafter()
-        self.pipe = Pipeline(registry, self.data_dir, drafter)
+            problem, drafter = f"AI model is not ready: {e}. Using template replies for now.", TemplateDrafter()
+        self.settings = settings
+        self.pipe, self.problem = Pipeline(registry, self.data_dir, drafter), problem
 
     def update_settings(self, changes: dict) -> None:
         merged = {**self.settings, **changes}

@@ -1,0 +1,69 @@
+# Vetted MCP servers you can bind to a role under `apps:` in its profile.
+# License and maintenance were read from each project's GitHub page on 2026-11-21.
+# This file lists what is safe to use. It does not contain launch commands or tool names:
+# take the command from the project's README, pin a version, then run
+#   cos apps tools --role <role-id> --app <name>
+# and sort the tools it prints into read_tools and write_tools yourself.
+apps:
+  - name: github
+    repo: https://github.com/github/github-mcp-server
+    license: MIT
+    transport: stdio or hosted
+    read_only_option: "--read-only, --toolsets, --tools"
+    summary: Issues, pull requests and notifications. Vendor-maintained.
+  - name: jira
+    repo: https://github.com/sooperset/mcp-atlassian
+    license: MIT
+    transport: stdio
+    read_only_option: not shown on the project page
+    summary: Jira and Confluence over stdio. Community-maintained.
+  - name: atlassian
+    repo: https://github.com/atlassian/atlassian-mcp-server
+    license: Apache-2.0
+    transport: hosted (needs a local bridge process per role)
+    read_only_option: permission groups set by an admin
+    summary: Jira and Confluence, run by Atlassian.
+  - name: notion
+    repo: https://github.com/makenotion/notion-mcp-server
+    license: MIT
+    transport: stdio
+    read_only_option: use a Notion token limited to "Read content"
+    summary: Notion pages. The README says it is no longer actively maintained.
+  - name: todoist
+    repo: https://github.com/Doist/todoist-ai
+    license: MIT
+    transport: stdio or hosted
+    read_only_option: none shown
+    summary: Todoist tasks. Vendor-maintained.
+  - name: airtable
+    repo: https://github.com/domdomegg/airtable-mcp-server
+    license: MIT
+    transport: stdio
+    read_only_option: restrict with token scopes
+    summary: Airtable bases. Community-maintained.
+  - name: telegram
+    repo: https://github.com/chigwell/telegram-mcp
+    license: Apache-2.0
+    transport: stdio
+    read_only_option: "TELEGRAM_EXPOSED_TOOLS=read-only, chat allow and block lists"
+    summary: Telegram through a user session. Check this against the unofficial-client rule before use.
+
+# Hosted servers. These are services run by the vendor, not code we install. Connect one on a
+# role's page with its web address and "Sign in". Addresses marked "from vendor docs" were read
+# in a research pass on 2026-11-21; confirm the current address in the vendor's documentation.
+hosted:
+  - name: atlassian
+    address: https://mcp.atlassian.com/v2/mcp   # from vendor docs
+    summary: Jira and Confluence, run by Atlassian. An admin sets which permission groups are allowed.
+  - name: todoist
+    address: https://ai.todoist.net/mcp          # from vendor docs
+    summary: Todoist tasks, run by Doist.
+  - name: linear
+    address: see https://linear.app/docs/mcp
+    summary: Issues and projects. The docs describe a read-only endpoint as well.
+  - name: hubspot
+    address: see https://developers.hubspot.com/mcp
+    summary: CRM records. Access is set by the scopes of your HubSpot app.
+  - name: zoom
+    address: see https://developers.zoom.us/docs/mcp/
+    summary: Meetings, recordings and transcripts.

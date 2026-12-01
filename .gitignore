@@ -8,3 +8,10 @@ __pycache__/
 .env
 /cos.yaml
 /briefs/
+/dist/
+/frontend/node_modules/
+/desktop/node_modules/
+/desktop/dist/
+/src/chief_of_staff/webui/
+/src/chief_of_staff/oauth_clients.json
+packaging/brand/__pycache__/

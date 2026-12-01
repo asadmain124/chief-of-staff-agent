@@ -10,6 +10,7 @@ import html
 import json
 import re
 import secrets
+import time
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
@@ -24,7 +25,7 @@ from .pipeline import TemplateDrafter
 from .mcp_client import McpError
 from .meetings import add_meeting
 from .secrets import SecretNotFound, has_secret, set_secret
-from . import setup_ui
+from . import account_auth, api, setup_ui
 
 CSS = """
 :root{--bg:#f6f5f1;--card:#fff;--ink:#1c1b19;--muted:#6b6862;--line:#dcd9d1;--ok:#1f6f4a;--no:#9b2c2c;--warn:#8a5a00;--warnbg:#fdf3d7}
@@ -242,6 +243,142 @@ def render_setup(state: AppState, csrf: str) -> str:
     return "".join(out)
 
 
+class NotFound(Exception):
+    """The request names a page, role or action that does not exist."""
+
+
+def perform(state: AppState, path: str, form: dict) -> tuple[bool, str, str]:
+    """Run one action from a form or the app's API. Returns (succeeded, message for the user, page to return to).
+
+    The HTML pages and the JSON API both come through here, so the approval gate, the leak checks,
+    the audit log and the setup rules are the same whichever interface is used."""
+    if path.startswith("/setup/"):
+        if state.roles_dir is None:
+            raise NotFound(path)
+        return _perform_setup(state, path, form)
+    if state.pipe is None:
+        return False, "", "/setup"
+    if path == "/sync":
+        try:
+            stats = state.sync_now()
+            return True, f"Checked {len(stats)} roles, {sum(s['new'] for s in stats.values())} new items.", "/"
+        except Exception as e:
+            return False, f"Could not check for new items ({type(e).__name__}).", "/"
+    pipe, role = state.pipe, form.get("role", "")
+    if role not in pipe.registry.ids():
+        raise NotFound("unknown role")
+    if path == "/notes":
+        mtg = add_meeting(pipe.ctx(role), form.get("title", "Meeting")[:120], date.today().isoformat(), form.get("text", ""))
+        note = " It was flagged as suspicious, so no tasks were created." if mtg["flags"] else ""
+        return True, f"Found {len(mtg['actions'])} action items and {len(mtg['decisions'])} decisions.{note}", "/"
+    ok, msg = True, ""
+    try:
+        if path == "/review":
+            pipe.assign_review(role, form.get("item", ""), state.approver)
+            msg = "Filed."
+        elif path == "/decide":
+            gate = Gate(pipe.ctx(role), pipe.registry)
+            p = gate.get(form.get("id", ""))
+            decision, edited = form.get("decision", ""), None
+            key = edit_key(p["payload"])
+            if decision == "approve" and key:
+                new = form.get("body", "").replace("\r\n", "\n").strip()
+                if key == "response" and new not in ("accepted", "tentative", "declined"):
+                    raise GateError("response must be accepted, tentative or declined")
+                if new != str(p["payload"].get(key, "")).strip():
+                    decision, edited = "edit", {**p["payload"], key: new}
+            p = gate.decide(p["id"], decision, state.approver, edited_payload=edited)
+            msg = f"{p['status'].capitalize()}."
+            if p["status"] == "approved":
+                msg = f"Approved and delivered: {gate.execute(p['id'], state.executor())}"
+        else:
+            raise NotFound(path)
+    except (GateError, KeyError) as e:
+        ok, msg = False, str(e).strip("'")
+    except NotFound:
+        raise
+    except Exception as e:
+        ok, msg = False, f"Approved, but delivery failed ({type(e).__name__}). It stays in the audit log as failed."
+    return ok, msg, "/approvals"
+
+
+def _perform_setup(state: AppState, path: str, form: dict) -> tuple[bool, str, str]:
+    back, ok = "/setup", True
+    if path in ROLE_ACTIONS and re.fullmatch(r"[a-z0-9-]+", form.get("role", "")):
+        back = f"/setup/role?id={form['role']}"
+    try:
+        with state.lock:
+            if path == "/setup/account":
+                kinds = {"work": "internal", "board": "board_confidential", "personal": "personal"}
+                if form.get("provider") not in ("google", "microsoft") or form.get("kind") not in kinds:
+                    raise ValueError("choose a provider and what the account is for")
+                if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", form.get("address", "")):
+                    raise ValueError("that does not look like an email address")
+                write_roles([(form["address"], form["provider"], kinds[form["kind"]])], state.repo_root, form.get("name", ""))
+                state.reload()
+                msg = state.problem or "Account added."
+            elif path == "/setup/model":
+                provider = form.get("llm_provider", "none")
+                if provider not in PROVIDERS:
+                    raise ValueError("unknown provider")
+                if form.get("api_key"):
+                    set_secret(key_name(provider), form["api_key"])
+                state.update_settings({"llm_provider": provider, "llm_model": form.get("llm_model", "").strip(),
+                                       "llm_base_url": form.get("llm_base_url", "").strip(),
+                                       "llm_board_confidential": form.get("llm_board_confidential") == "1"})
+                msg = state.problem or "Saved."
+                if form.get("do") == "test" and state.pipe is not None and provider != "none":
+                    reply = test_drafter(state.settings, next(iter(state.pipe.registry)), TemplateDrafter())
+                    msg = "The model answered: " + reply[:160]
+            elif path == "/setup/delivery":
+                changes = {"delivery": form.get("delivery", "")}
+                if form.get("sync_minutes", "").isdigit() and 1 <= int(form["sync_minutes"]) <= 1440:
+                    changes["sync_minutes"] = int(form["sync_minutes"])
+                state.update_settings(changes)
+                msg = "Saved."
+            elif path in ROLE_ACTIONS:
+                rid = form.get("role", "")
+                if state.pipe is None or rid not in state.pipe.registry.ids():
+                    raise ValueError("unknown role")
+                back = f"/setup/role?id={rid}"
+                if path == "/setup/role":
+                    msg = setup_ui.save_role(state, rid, form)
+                elif path == "/setup/role/remove":
+                    msg, back = setup_ui.remove_role(state, rid, form.get("confirm") == "1"), "/setup"
+                elif path == "/setup/app":
+                    msg = setup_ui.save_app(state, rid, form)
+                elif path == "/setup/app/remove":
+                    msg = setup_ui.remove_app(state, rid, form.get("app", ""))
+                elif path == "/setup/app/signin":
+                    msg = setup_ui.start_sign_in(state, rid, form.get("app", ""))
+                elif path == "/setup/app/tools":
+                    msg = setup_ui.discover_tools(state, rid, form.get("app", ""))
+                elif path == "/setup/app/choose":
+                    msg = setup_ui.save_app_tools(state, rid, form.get("app", ""), form)
+                elif path == "/setup/check":
+                    msg = setup_ui.check_connection(state, rid)
+                else:
+                    msg = setup_ui.start_microsoft_login(state, rid)
+            elif path == "/setup/secret":
+                if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,80}", form.get("name", "")) or not form.get("value"):
+                    raise ValueError("nothing to save")
+                set_secret(form["name"], form["value"])
+                msg = "Saved to your keychain."
+            else:
+                raise NotFound(path)
+    except NotFound:
+        raise
+    except DraftError as e:
+        ok, msg = False, f"The model test failed: {e}."
+    except McpError as e:
+        ok, msg = False, f"Could not start or reach that app: {e}"
+    except (ValueError, FileExistsError, SecretNotFound) as e:
+        ok, msg = False, str(e)
+    except Exception as e:  # e.g. RoleConfigError from an invalid setting
+        ok, msg = False, str(e) or type(e).__name__
+    return ok, msg, back
+
+
 class LocalServer(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -274,7 +411,8 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'")
+            if "Content-Security-Policy" not in (headers or {}):
+                self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'")
             self.send_header("X-Frame-Options", "DENY")
             for k, v in (headers or {}).items():
                 self.send_header(k, v)
@@ -288,24 +426,46 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
             url = urlparse(self.path)
             q = parse_qs(url.query)
             if url.path == "/login" and hmac.compare_digest(q.get("token", [""])[0], token):
-                return self._send(303, "", headers={"Location": "/",
+                return self._send(303, "", headers={"Location": "/app/" if api.has_frontend() and q.get("ui", [""])[0] != "classic" else "/",
                                                     "Set-Cookie": f"cos={token}; HttpOnly; SameSite=Strict; Path=/"})
             if url.path == "/oauth/callback":
                 # Reached by a redirect from the provider, so the app's own cookie is not sent.
                 # The single-use `state` value issued when the sign-in started is the proof.
+                pending = state.oauth.get(q.get("state", [""])[0])
+                if pending and pending.get("kind") == "google":
+                    state.oauth.pop(q["state"][0], None)
+                    try:
+                        if q.get("error"):
+                            raise ValueError("The sign-in was cancelled." if q["error"][0] == "access_denied"
+                                             else f"Google did not complete the sign-in ({q['error'][0][:60]}).")
+                        if time.time() - pending["started"] > account_auth.SIGN_IN_TTL:
+                            raise ValueError("This sign-in link expired. Start again from the app.")
+                        done = account_auth.finish_google(pending, q.get("code", [""])[0])
+                        page_html = account_auth.result_page(True, "You're connected", f"{done['address']} is connected. "
+                                                             "You can close this tab and go back to Chief of Staff.")
+                    except ValueError as e:
+                        page_html = account_auth.result_page(False, "Not connected", str(e))
+                    except Exception as e:
+                        page_html = account_auth.result_page(False, "Not connected", f"Something went wrong ({type(e).__name__}).")
+                    return self._send(200, page_html, headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"})
                 try:
                     if q.get("error"):
                         raise ValueError(f"The provider did not complete the sign-in ({q['error'][0][:60]}).")
-                    rid, app = setup_ui.complete_sign_in(state, q.get("state", [""])[0], q.get("code", [""])[0])
-                    note, link = f"Signed in to {app}.", f"/setup/role?id={quote(rid)}"
+                    _rid, app = setup_ui.complete_sign_in(state, q.get("state", [""])[0], q.get("code", [""])[0])
+                    note, ok = f"Signed in to {app}.", True
                 except (ValueError, McpError, SecretNotFound) as e:
-                    note, link = str(e), "/setup"
+                    note, ok = str(e), False
                 except Exception as e:
-                    note, link = f"Sign-in could not be saved ({type(e).__name__}).", "/setup"
-                return self._send(200, page("Sign-in", "/setup", f"<h1>{html.escape(note)}</h1>"
-                                            f"<p><a class=cta href='{link}'>Return to the app →</a></p>"))
+                    note, ok = f"Sign-in could not be saved ({type(e).__name__}).", False
+                return self._send(200, account_auth.result_page(ok, "You're connected" if ok else "Not connected",
+                                                                f"{note} You can close this tab and go back to Chief of Staff." if ok else note),
+                                  headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"})
             if not self._authed():
                 return self._send(403, "Forbidden. Open the link the app printed when it started.", "text/plain")
+            if url.path.startswith("/api/"):
+                return api.handle(self, state, csrf, "GET")
+            if url.path == "/app" or url.path.startswith("/app/"):
+                return api.serve_frontend(self, url.path)
             m = q.get("m", [""])[0]
             if url.path == "/setup" and state.roles_dir is not None:
                 return self._send(200, page("Setup", "/setup", render_setup(state, csrf), pending_count(state), m))
@@ -330,127 +490,16 @@ def make_server(state, approver: str | None = None, executor=None, host: str = "
             self._send(404, "not found", "text/plain")
 
         def do_POST(self):
+            if self.path.startswith("/api/"):
+                return api.handle(self, state, csrf, "POST")
             form = {k: v[0] for k, v in parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode(),
                                                  keep_blank_values=True).items()}
             if not self._authed() or not hmac.compare_digest(form.get("csrf", ""), csrf):
                 return self._send(403, "Forbidden", "text/plain")
-            if self.path.startswith("/setup/"):
-                return self._setup(form) if state.roles_dir is not None else self._send(404, "not found", "text/plain")
-            if state.pipe is None:
-                return self._back("/setup")
-            if self.path == "/sync":
-                try:
-                    stats = state.sync_now()
-                    return self._back("/", f"Checked {len(stats)} roles, {sum(s['new'] for s in stats.values())} new items.")
-                except Exception as e:
-                    return self._back("/", f"Could not check for new items ({type(e).__name__}).")
-            pipe, role = state.pipe, form.get("role", "")
-            if role not in pipe.registry.ids():
-                return self._send(404, "unknown role", "text/plain")
-            if self.path == "/notes":
-                mtg = add_meeting(pipe.ctx(role), form.get("title", "Meeting")[:120], date.today().isoformat(), form.get("text", ""))
-                note = " It was flagged as suspicious, so no tasks were created." if mtg["flags"] else ""
-                return self._back("/", f"Found {len(mtg['actions'])} action items and {len(mtg['decisions'])} decisions.{note}")
-            msg = ""
             try:
-                if self.path == "/review":
-                    pipe.assign_review(role, form.get("item", ""), state.approver)
-                    msg = "Filed."
-                elif self.path == "/decide":
-                    gate = Gate(pipe.ctx(role), pipe.registry)
-                    p = gate.get(form.get("id", ""))
-                    decision, edited = form.get("decision", ""), None
-                    key = edit_key(p["payload"])
-                    if decision == "approve" and key:
-                        new = form.get("body", "").replace("\r\n", "\n").strip()
-                        if key == "response" and new not in ("accepted", "tentative", "declined"):
-                            raise GateError("response must be accepted, tentative or declined")
-                        if new != str(p["payload"].get(key, "")).strip():
-                            decision, edited = "edit", {**p["payload"], key: new}
-                    p = gate.decide(p["id"], decision, state.approver, edited_payload=edited)
-                    msg = f"{p['status'].capitalize()}."
-                    if p["status"] == "approved":
-                        msg = f"Approved and delivered: {gate.execute(p['id'], state.executor())}"
-                else:
-                    return self._send(404, "not found", "text/plain")
-            except (GateError, KeyError) as e:
-                msg = str(e).strip("'")
-            except Exception as e:
-                msg = f"Approved, but delivery failed ({type(e).__name__}). It stays in the audit log as failed."
-            self._back("/approvals", msg)
-
-        def _setup(self, form: dict):
-            back = "/setup"
-            if self.path in ROLE_ACTIONS and re.fullmatch(r"[a-z0-9-]+", form.get("role", "")):
-                back = f"/setup/role?id={form['role']}"
-            try:
-                with state.lock:
-                    if self.path == "/setup/account":
-                        kinds = {"work": "internal", "board": "board_confidential", "personal": "personal"}
-                        if form.get("provider") not in ("google", "microsoft") or form.get("kind") not in kinds:
-                            raise ValueError("choose a provider and what the account is for")
-                        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", form.get("address", "")):
-                            raise ValueError("that does not look like an email address")
-                        write_roles([(form["address"], form["provider"], kinds[form["kind"]])], state.repo_root, form.get("name", ""))
-                        state.reload()
-                        msg = state.problem or "Account added."
-                    elif self.path == "/setup/model":
-                        provider = form.get("llm_provider", "none")
-                        if provider not in PROVIDERS:
-                            raise ValueError("unknown provider")
-                        if form.get("api_key"):
-                            set_secret(key_name(provider), form["api_key"])
-                        state.update_settings({"llm_provider": provider, "llm_model": form.get("llm_model", "").strip(),
-                                               "llm_base_url": form.get("llm_base_url", "").strip(),
-                                               "llm_board_confidential": form.get("llm_board_confidential") == "1"})
-                        msg = state.problem or "Saved."
-                        if form.get("do") == "test" and state.pipe is not None and provider != "none":
-                            reply = test_drafter(state.settings, next(iter(state.pipe.registry)), TemplateDrafter())
-                            msg = "The model answered: " + reply[:160]
-                    elif self.path == "/setup/delivery":
-                        changes = {"delivery": form.get("delivery", "")}
-                        if form.get("sync_minutes", "").isdigit() and 1 <= int(form["sync_minutes"]) <= 1440:
-                            changes["sync_minutes"] = int(form["sync_minutes"])
-                        state.update_settings(changes)
-                        msg = "Saved."
-                    elif self.path in ROLE_ACTIONS:
-                        rid = form.get("role", "")
-                        if state.pipe is None or rid not in state.pipe.registry.ids():
-                            raise ValueError("unknown role")
-                        back = f"/setup/role?id={rid}"
-                        if self.path == "/setup/role":
-                            msg = setup_ui.save_role(state, rid, form)
-                        elif self.path == "/setup/role/remove":
-                            msg, back = setup_ui.remove_role(state, rid, form.get("confirm") == "1"), "/setup"
-                        elif self.path == "/setup/app":
-                            msg = setup_ui.save_app(state, rid, form)
-                        elif self.path == "/setup/app/remove":
-                            msg = setup_ui.remove_app(state, rid, form.get("app", ""))
-                        elif self.path == "/setup/app/signin":
-                            msg = setup_ui.start_sign_in(state, rid, form.get("app", ""))
-                        elif self.path == "/setup/app/tools":
-                            msg = setup_ui.discover_tools(state, rid, form.get("app", ""))
-                        elif self.path == "/setup/app/choose":
-                            msg = setup_ui.save_app_tools(state, rid, form.get("app", ""), form)
-                        elif self.path == "/setup/check":
-                            msg = setup_ui.check_connection(state, rid)
-                        else:
-                            msg = setup_ui.start_microsoft_login(state, rid)
-                    elif self.path == "/setup/secret":
-                        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,80}", form.get("name", "")) or not form.get("value"):
-                            raise ValueError("nothing to save")
-                        set_secret(form["name"], form["value"])
-                        msg = "Saved to your keychain."
-                    else:
-                        return self._send(404, "not found", "text/plain")
-            except DraftError as e:
-                msg = f"The model test failed: {e}."
-            except McpError as e:
-                msg = f"Could not start or reach that app: {e}"
-            except (ValueError, FileExistsError, SecretNotFound) as e:
-                msg = str(e)
-            except Exception as e:  # e.g. RoleConfigError from an invalid setting
-                msg = str(e) or type(e).__name__
+                _ok, msg, back = perform(state, self.path, form)
+            except NotFound as e:
+                return self._send(404, "unknown role" if str(e) == "unknown role" else "not found", "text/plain")
             self._back(back, msg)
 
     server = LocalServer((host, port), Handler)

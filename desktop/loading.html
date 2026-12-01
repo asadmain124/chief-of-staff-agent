@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Chief of Staff</title>
+<style>
+  :root { --bg:#fbfbfa; --text:#1b1b1a; --muted:#7a7a75; --track:#e5e5e2; --accent:#5b5bd6; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111113; --text:#ededef; --muted:#8b8b93; --track:#26262b; --accent:#7c7cf0; } }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); display: grid; place-items: center; -webkit-app-region: drag;
+         font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  .box { text-align: center; }
+  .mark { width: 48px; height: 48px; margin: 0 auto 16px; }
+  .bar { width: 160px; height: 3px; border-radius: 2px; background: var(--track); margin: 16px auto 0; overflow: hidden; }
+  .bar::after { content: ""; display: block; height: 100%; width: 40%; background: var(--accent); border-radius: 2px; animation: go 1.1s ease-in-out infinite; }
+  @keyframes go { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+  p { color: var(--muted); margin: 4px 0 0; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="mark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="48" height="48"><rect x="0" y="0" width="100" height="100" rx="23" fill="#15151b"/><path d="M75.034 60.114A27.0 27.0 0 0 1 51.536 76.956" fill="none" stroke="#f4f4f6" stroke-width="10.5" stroke-linecap="round"/><path d="M36.651 73.469A27.0 27.0 0 0 1 23.078 47.943" fill="none" stroke="#f4f4f6" stroke-width="10.5" stroke-linecap="round"/><path d="M28.511 33.653A27.0 27.0 0 0 1 55.614 23.590" fill="none" stroke="#f4f4f6" stroke-width="10.5" stroke-linecap="round"/><circle cx="50.0" cy="50.0" r="7.6" fill="#7c7cf0"/></svg></div>
+    <strong>Chief of Staff</strong>
+    <p>Starting on this computer…</p>
+    <div class="bar"></div>
+  </div>
+</body>
+</html>

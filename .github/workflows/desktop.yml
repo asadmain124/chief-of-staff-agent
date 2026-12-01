@@ -1,0 +1,103 @@
+name: desktop
+# Builds the Electron desktop app for Mac (.dmg, Apple Silicon and Intel) and Windows (installer .exe),
+# starts the packaged engine to check it serves the interface and its API, and attaches the files to a
+# GitHub Release when a tag like v0.4.0 is pushed.
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths: ["src/**", "frontend/**", "desktop/**", "packaging/**", "pyproject.toml", ".github/workflows/desktop.yml"]
+  pull_request:
+    paths: ["src/**", "frontend/**", "desktop/**", "packaging/**", "pyproject.toml", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-latest, name: mac-arm64}
+          - {os: macos-15-intel, name: mac-x86_64}
+          - {os: windows-latest, name: windows-x64}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install uv
+      # Optional: the publisher's Google OAuth client ("Desktop app" type), so users can connect Google with one click.
+      # Set these as repository secrets; builds without them ask users for their own client instead.
+      - name: Build (Mac)
+        env:
+          COS_GOOGLE_CLIENT_ID: ${{ secrets.COS_GOOGLE_CLIENT_ID }}
+          COS_GOOGLE_CLIENT_SECRET: ${{ secrets.COS_GOOGLE_CLIENT_SECRET }}
+        if: runner.os == 'macOS'
+        run: packaging/build-mac.sh
+      - name: Build (Windows)
+        env:
+          COS_GOOGLE_CLIENT_ID: ${{ secrets.COS_GOOGLE_CLIENT_ID }}
+          COS_GOOGLE_CLIENT_SECRET: ${{ secrets.COS_GOOGLE_CLIENT_SECRET }}
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/build-windows.ps1
+      - name: The packaged engine starts and serves the interface
+        run: |
+          home="$RUNNER_TEMP/cos-home"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            engine="dist/Chief of Staff.app/Contents/Resources/engine/cos-engine"
+          else
+            engine="desktop/dist/win-unpacked/resources/engine/cos-engine.exe"
+          fi
+          "$engine" --home "$home" --no-window --no-browser --port 8795 > engine.log 2>&1 &
+          for i in $(seq 1 90); do grep -q "^Open:" engine.log && break; sleep 1; done
+          cat engine.log
+          url=$(grep -o 'http://[^ ]*' engine.log | head -1)
+          code=$(curl -s -o /dev/null -w '%{http_code}' -D headers -c jar "$url")
+          echo "login: $code"; [ "$code" = "303" ]; grep -qi "location: /app/" headers
+          curl -s -b jar http://127.0.0.1:8795/app/ | grep -q '<div id="root">'
+          curl -s -b jar http://127.0.0.1:8795/api/session | grep -q '"csrf"'
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8795/api/session)" = "403" ]
+          echo "engine and interface ok"
+      - name: Package
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          mkdir -p out
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cp dist/ChiefOfStaff-*.dmg "out/ChiefOfStaff-$version-${{ matrix.name }}.dmg"
+          else
+            cp dist/ChiefOfStaff-Setup-*.exe "out/ChiefOfStaff-Setup-$version-${{ matrix.name }}.exe"
+          fi
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChiefOfStaff-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l out
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Chief of Staff $GITHUB_REF_NAME" \
+            --notes "Desktop app for Mac (Apple Silicon and Intel) and Windows. Not yet signed by Apple or Microsoft: see docs/install.md for the one-time step to open it."

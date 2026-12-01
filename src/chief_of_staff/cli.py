@@ -17,7 +17,7 @@ from .audit import AuditLog
 from .chief import combined_brief, conflicts, export_share_out, propose_slots, role_brief
 from .hermes import write_profiles
 from .pipeline import Pipeline, TemplateDrafter
-from .paths import app_home, ensure_home
+from .paths import app_home
 from .roles import RoleConfigError, load_roles
 from .router import Item
 from .settings import load_settings
@@ -56,34 +56,25 @@ def _sync_all(pipe: Pipeline, day: str) -> None:
 
 
 def _run_app(base: Path, args) -> int:
-    """The local app: pages on this computer only, a background check for new items, and the browser opened for you."""
-    import webbrowser
+    """The local app: pages on this computer only, a background check for new items, and the browser opened for you.
+    If it is already running, this opens the running copy instead of starting a second one."""
+    from .desktop import launch
+    return launch(base, args.roles, args.data_dir, args.settings, port=args.port,
+                  open_browser=not args.no_browser, window=args.window)
 
-    from .app import AppState
-    from .web import make_server
-    ensure_home(base)
-    state = AppState(args.roles, args.data_dir, args.settings)
-    server, token = make_server(state, host="127.0.0.1", port=args.port)
-    url = f"http://127.0.0.1:{server.server_address[1]}/login?token={token}"
-    print(f"Chief of Staff is running. Files: {base}\nOpen: {url}\nPress Ctrl+C to stop.", flush=True)
 
-    def loop():
-        while True:
-            time.sleep(max(1, int(state.settings.get("sync_minutes", 15))) * 60)
-            if state.pipe is not None and state.settings["delivery"] != "local":
-                try:
-                    state.sync_now()
-                except Exception as e:
-                    print(f"background check failed: {type(e).__name__}", flush=True)
-
-    threading.Thread(target=loop, daemon=True).start()
-    if not args.no_browser:
-        threading.Timer(0.5, webbrowser.open, [url]).start()
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("Stopped.")
-    return 0
+def _print_catalog(roles_dir: str) -> None:
+    catalog = Path(roles_dir).resolve().parent / "apps" / "catalog.yaml"
+    if catalog.is_file():   # a checkout of this repository
+        text = catalog.read_text(encoding="utf-8")
+    else:                   # an installed copy: the catalog ships inside the package
+        from importlib import resources
+        text = resources.files("chief_of_staff").joinpath("catalog.yaml").read_text(encoding="utf-8")
+    data = yaml.safe_load(text)
+    for entry in data["apps"]:
+        print(f"{entry['name']:12} {entry['license']:12} {entry['summary']}")
+    for entry in data.get("hosted", []):
+        print(f"{entry['name']:12} {'hosted':12} {entry['summary']}  [{entry['address']}]")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -97,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("app", help="start the local app and open it in your browser")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--window", action="store_true", help="also show a small window with Open and Quit buttons")
     sub.add_parser("where", help="show where the app keeps its files")
 
     sub.add_parser("validate", help="validate all role profiles")
@@ -166,6 +158,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "app":
         return _run_app(base, args)
+    if args.cmd == "apps" and args.op == "catalog":   # needs no roles: it is how you find apps to add
+        _print_catalog(args.roles)
+        return 0
 
     if args.cmd == "onboard":
         from .onboard import write_roles
@@ -315,13 +310,6 @@ def main(argv: list[str] | None = None) -> int:
                 allowed = set(app["read_tools"]) | set(app.get("write_tools", []))
                 for t in mcp.list_tools():
                     print(f"{'listed  ' if t in allowed else 'blocked '} {t}")
-        else:
-            catalog = Path(args.roles).resolve().parent / "apps" / "catalog.yaml"
-            data = yaml.safe_load(catalog.read_text(encoding="utf-8"))
-            for entry in data["apps"]:
-                print(f"{entry['name']:12} {entry['license']:12} {entry['summary']}")
-            for entry in data.get("hosted", []):
-                print(f"{entry['name']:12} {'hosted':12} {entry['summary']}  [{entry['address']}]")
     elif args.cmd == "schedule":
         exports = _exports(pipe)
         day = [{**e, "busy": [b for b in e["busy"] if b["start"].startswith(args.date)]} for e in exports]
