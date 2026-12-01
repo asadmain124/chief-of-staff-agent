@@ -1,0 +1,28 @@
+# Example profile. Board content is confidential: only free/busy leaves this role.
+id: board-member
+display_name: "Board Member, Harbor Foundation"
+accounts:
+  email:    [{provider: microsoft, address: alex.rivera@harborfoundation.example}]
+  calendar: [{provider: microsoft, id: alex.rivera@harborfoundation.example}]
+  chat:     [{provider: teams, workspace: harborfoundation}]
+match:
+  domains: [harborfoundation.example]
+  contacts: [counsel@lakeshore-law.example]
+  keywords: [board packet, audit committee]
+persona:
+  title: "Independent Director"
+  voice: "formal, measured, precise"
+  signature_file: signatures/board-member.txt
+priorities: [governance, audit, fiduciary]
+tasks: {provider: local}
+memory_namespace: board-member
+permissions:
+  email.send: approve
+  calendar.accept: approve
+  calendar.create_hold: approve
+  chat.post: approve
+share_out:
+  calendar: free_busy
+  tasks: none
+leak_markers: ["Harbor Foundation", "DOC-HARBOR-"]
+confidentiality: board_confidential

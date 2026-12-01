@@ -1,0 +1,364 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Role profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "display_name",
+    "accounts",
+    "match",
+    "persona",
+    "memory_namespace",
+    "permissions",
+    "share_out",
+    "confidentiality"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+    },
+    "display_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "accounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "email": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "provider",
+              "address"
+            ],
+            "properties": {
+              "provider": {
+                "enum": [
+                  "google",
+                  "microsoft"
+                ]
+              },
+              "address": {
+                "type": "string",
+                "pattern": "^[^@\\s]+@[^@\\s]+$"
+              }
+            }
+          }
+        },
+        "calendar": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "provider",
+              "id"
+            ],
+            "properties": {
+              "provider": {
+                "enum": [
+                  "google",
+                  "microsoft"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "chat": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "provider",
+              "workspace"
+            ],
+            "properties": {
+              "provider": {
+                "enum": [
+                  "slack",
+                  "teams"
+                ]
+              },
+              "workspace": {
+                "type": "string",
+                "minLength": 1
+              },
+              "channels": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[CDG][A-Z0-9]{6,}$"
+                },
+                "description": "Slack channel, group or DM IDs this role reads and may post to after approval."
+              },
+              "user_id": {
+                "type": "string",
+                "pattern": "^[UW][A-Z0-9]{6,}$",
+                "description": "Your Slack user ID in this workspace, used to detect mentions."
+              }
+            }
+          }
+        }
+      }
+    },
+    "match": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "domains": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9.-]+\\.[a-z]{2,}$"
+          }
+        },
+        "contacts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^@\\s]+@[^@\\s]+$"
+          }
+        },
+        "keywords": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 3
+          }
+        }
+      }
+    },
+    "persona": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "voice"
+      ],
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "voice": {
+          "type": "string"
+        },
+        "signature_file": {
+          "type": "string",
+          "pattern": "^signatures/[A-Za-z0-9._-]+$"
+        }
+      }
+    },
+    "priorities": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tasks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider"
+      ],
+      "properties": {
+        "provider": {
+          "enum": [
+            "clickup",
+            "local"
+          ]
+        },
+        "space": {
+          "type": "string"
+        },
+        "list_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "ClickUp list that receives this role's tasks."
+        }
+      }
+    },
+    "memory_namespace": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "email.send": {
+          "$ref": "#/$defs/perm"
+        },
+        "calendar.accept": {
+          "$ref": "#/$defs/perm"
+        },
+        "calendar.create_hold": {
+          "$ref": "#/$defs/perm"
+        },
+        "chat.post": {
+          "$ref": "#/$defs/perm"
+        },
+        "tasks.create": {
+          "$ref": "#/$defs/perm"
+        },
+        "email.organize": {
+          "$ref": "#/$defs/perm"
+        },
+        "app.write": {
+          "$ref": "#/$defs/perm"
+        }
+      }
+    },
+    "share_out": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "calendar": {
+          "enum": [
+            "none",
+            "free_busy"
+          ]
+        },
+        "tasks": {
+          "enum": [
+            "none",
+            "titles_only"
+          ]
+        },
+        "in_combined_brief": {
+          "type": "boolean"
+        }
+      }
+    },
+    "leak_markers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 3
+      },
+      "description": "Extra strings (org names, tagged document IDs) that must never appear in another role's outgoing text."
+    },
+    "confidentiality": {
+      "enum": [
+        "internal",
+        "board_confidential",
+        "personal"
+      ]
+    },
+    "triage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "archive": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "newsletter",
+              "notification"
+            ]
+          },
+          "description": "Categories to move out of the inbox once you approve the filing proposal."
+        },
+        "followup_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "label_prefix": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9 _-]{1,20}$"
+        }
+      }
+    },
+    "apps": {
+      "type": "array",
+      "description": "Other MCP apps bound to this role (Notion, Linear, Jira, GitHub ...).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "read_tools"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{1,30}$"
+          },
+          "command": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "secrets": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{1,60}$"
+            },
+            "description": "ENV_VAR: secret-name. Values come from the keychain, never from this file."
+          },
+          "read_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "write_tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^(https://|http://(127\\.0\\.0\\.1|localhost)[:/])",
+            "description": "Address of a hosted MCP server. You sign in to it in your browser."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Only for providers that do not register apps automatically."
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "command"
+            ]
+          },
+          {
+            "required": [
+              "url"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "perm": {
+      "enum": [
+        "approve",
+        "auto",
+        "deny"
+      ]
+    }
+  }
+}

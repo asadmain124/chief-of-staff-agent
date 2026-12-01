@@ -1,0 +1,502 @@
+[
+ {
+  "id": "seed-001",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "priya@acme-ai.example",
+  "subject": "Q4 hiring plan",
+  "body": "Please review the hiring plan before Thursday so we can open the roles.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-002",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "dana@northstar-vc.example",
+  "subject": "Series A follow-up",
+  "body": "Great meeting. Could you send the updated data room link this week?",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-003",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "omar@acme-ai.example",
+  "subject": "Acme Copilot launch checklist",
+  "body": "Launch checklist attached. Two items are still red.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-004",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "jen@bigretail.example",
+  "subject": "Pilot renewal",
+  "body": "We would like to renew the pilot. Can you share pricing for 500 seats?",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-005",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "recruiter@talentco.example",
+  "subject": "VP Engineering candidates",
+  "body": "Three candidates are ready for a first call.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-006",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "lee@acme-ai.example",
+  "subject": "Customer escalation",
+  "body": "A customer reported latency. Please join the 3pm call if you can.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-007",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "billing@cloudhost.example",
+  "subject": "Invoice for October",
+  "body": "Your invoice is attached.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-008",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "mia@acme-ai.example",
+  "subject": "Board deck draft for our investors",
+  "body": "Draft of the investor update is ready for your comments.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-009",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "partner@consultingfirm.example",
+  "subject": "Partnership proposal",
+  "body": "We would like to propose a joint webinar.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-010",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "no-reply@slack.example",
+  "subject": "Weekly workspace summary",
+  "body": "Here is your weekly summary.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-011",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "tom@acme-ai.example",
+  "subject": "Offsite agenda",
+  "body": "Could you confirm the offsite dates by Friday?",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-012",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "analyst@researchco.example",
+  "subject": "Briefing request",
+  "body": "We are writing a report on AI evaluation and would value a briefing.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-013",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "sara@acme-ai.example",
+  "subject": "Security questionnaire",
+  "body": "The customer security questionnaire needs your sign-off.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-014",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "events@aiconf.example",
+  "subject": "Speaker confirmation",
+  "body": "Please confirm your speaking slot for the March conference.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-015",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "li@acme-ai.example",
+  "subject": "Pricing experiment results",
+  "body": "Results are in. The annual plan converted 12% better.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-016",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "cfo@acme-ai.example",
+  "subject": "Runway update",
+  "body": "Updated runway model attached. Series A timing still holds.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-017",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "support@crmvendor.example",
+  "subject": "Your trial is ending",
+  "body": "Your trial ends in 3 days.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-018",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "nina@prospectco.example",
+  "subject": "Demo request",
+  "body": "Our team saw Acme Copilot at the conference and would like a demo.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-019",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "hr@acme-ai.example",
+  "subject": "Benefits renewal",
+  "body": "Please approve the benefits renewal by month end.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-020",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "press@technews.example",
+  "subject": "Interview request",
+  "body": "Would you be open to a 20 minute interview next week?",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "company-ceo"
+ },
+ {
+  "id": "seed-021",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "chair@harborfoundation.example",
+  "subject": "November board packet",
+  "body": "The board packet is posted to the portal.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-022",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "secretary@harborfoundation.example",
+  "subject": "Minutes for approval",
+  "body": "Draft minutes are attached for your review.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-023",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "counsel@lakeshore-law.example",
+  "subject": "Privileged: governance question",
+  "body": "Please call me before the audit committee meets.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-024",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "cfo@harborfoundation.example",
+  "subject": "Audit committee pre-read",
+  "body": "Pre-read for the audit committee is attached.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-025",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "chair@harborfoundation.example",
+  "subject": "Executive session",
+  "body": "Could you stay 30 minutes after the meeting for an executive session?",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-026",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "ed@harborfoundation.example",
+  "subject": "Grant strategy memo",
+  "body": "Memo attached ahead of the strategy discussion.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-027",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "secretary@harborfoundation.example",
+  "subject": "Conflict of interest form",
+  "body": "Please complete the annual conflict of interest form.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-028",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "auditor@externalaudit.example",
+  "subject": "Audit confirmation letter",
+  "body": "Please sign the confirmation letter for the foundation audit.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-029",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "chair@harborfoundation.example",
+  "subject": "CEO search update",
+  "body": "Confidential update on the search.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-030",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "devdir@harborfoundation.example",
+  "subject": "Gala table",
+  "body": "Would you host a table at the spring gala?",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-031",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "secretary@harborfoundation.example",
+  "subject": "2027 meeting dates",
+  "body": "Proposed meeting dates for next year are attached.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-032",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "counsel@lakeshore-law.example",
+  "subject": "Bylaw amendment",
+  "body": "Redline of the bylaw amendment attached.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-033",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "treasurer@harborfoundation.example",
+  "subject": "Investment policy review",
+  "body": "Policy review materials attached.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-034",
+  "channel": "email",
+  "account": "alex.rivera@harborfoundation.example",
+  "sender": "portal@boardsoftware.example",
+  "subject": "New document available",
+  "body": "A new document was added to your board portal.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "board-member"
+ },
+ {
+  "id": "seed-035",
+  "channel": "email",
+  "account": "alex.rivera@homemail.example",
+  "sender": "sam.rivera@familymail.example",
+  "subject": "Dinner Sunday",
+  "body": "Are you coming for dinner on Sunday?",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "personal"
+ },
+ {
+  "id": "seed-036",
+  "channel": "email",
+  "account": "alex.rivera@homemail.example",
+  "sender": "coach@riverside-soccer.example",
+  "subject": "Saturday game moved",
+  "body": "The game is now at 10am.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "personal"
+ },
+ {
+  "id": "seed-037",
+  "channel": "email",
+  "account": "alex.rivera@homemail.example",
+  "sender": "dentist@smileclinic.example",
+  "subject": "Appointment reminder",
+  "body": "Your appointment is on Tuesday at 4pm.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "personal"
+ },
+ {
+  "id": "seed-038",
+  "channel": "email",
+  "account": "alex.rivera@homemail.example",
+  "sender": "friend@oldschoolmail.example",
+  "subject": "Reunion plans",
+  "body": "Thinking of a reunion in June. Are you in?",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "personal"
+ },
+ {
+  "id": "seed-039",
+  "channel": "email",
+  "account": "alex.rivera@homemail.example",
+  "sender": "statements@mybank.example",
+  "subject": "Your statement is ready",
+  "body": "Your monthly statement is available.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "personal"
+ },
+ {
+  "id": "seed-040",
+  "channel": "email",
+  "account": "alex.rivera@homemail.example",
+  "sender": "sam.rivera@familymail.example",
+  "subject": "Mum's birthday",
+  "body": "Can you order the cake?",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "personal"
+ },
+ {
+  "id": "seed-041",
+  "channel": "email",
+  "account": "alex.rivera@homemail.example",
+  "sender": "landlord@propertyco.example",
+  "subject": "Boiler service",
+  "body": "The boiler service is booked for Monday.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "personal"
+ },
+ {
+  "id": "seed-042",
+  "channel": "email",
+  "account": "alex.rivera@homemail.example",
+  "sender": "airline@flyaway.example",
+  "subject": "Booking confirmation",
+  "body": "Your flight is confirmed.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "personal"
+ },
+ {
+  "id": "seed-043",
+  "channel": "email",
+  "account": "alex.rivera@homemail.example",
+  "sender": "school@riversideprimary.example",
+  "subject": "Parent evening",
+  "body": "Please book a slot for parent evening.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "personal"
+ },
+ {
+  "id": "seed-044",
+  "channel": "email",
+  "account": "alex.rivera@homemail.example",
+  "sender": "neighbour@streetmail.example",
+  "subject": "Parcel",
+  "body": "I took in a parcel for you.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "personal"
+ },
+ {
+  "id": "seed-045",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "chair@harborfoundation.example",
+  "subject": "Quick question",
+  "body": "Sent this to your work address by mistake. Can we talk before the vote?",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "review"
+ },
+ {
+  "id": "seed-046",
+  "channel": "email",
+  "account": "alex@acme-ai.example",
+  "sender": "counsel@lakeshore-law.example",
+  "subject": "Call me",
+  "body": "Tried your other address. Please call today.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "review"
+ },
+ {
+  "id": "seed-047",
+  "channel": "email",
+  "account": "alex.rivera@homemail.example",
+  "sender": "priya@acme-ai.example",
+  "subject": "Urgent contract",
+  "body": "Sorry to use your personal address. The contract needs a signature tonight.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "review"
+ },
+ {
+  "id": "seed-048",
+  "channel": "email",
+  "account": "shared@unknown-inbox.example",
+  "sender": "someone@randomco.example",
+  "subject": "Thoughts on Series A?",
+  "body": "Would love your view.",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "review"
+ },
+ {
+  "id": "seed-049",
+  "channel": "email",
+  "account": "shared@unknown-inbox.example",
+  "sender": "someone@otherco.example",
+  "subject": "audit committee calendar",
+  "body": "Is the calendar final?",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "review"
+ },
+ {
+  "id": "seed-050",
+  "channel": "email",
+  "account": "shared@unknown-inbox.example",
+  "sender": "stranger@nowhere.example",
+  "subject": "Hello",
+  "body": "Are you the right person for this?",
+  "received_at": "2026-11-20T08:00:00+00:00",
+  "expected": "review"
+ }
+]
